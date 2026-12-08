@@ -48,7 +48,7 @@ let current = null;
 async function fromZip(zip) {
   const d = await get(`https://api.zippopotam.us/us/${zip}`);
   const p = d.places[0];
-  return { lat: +p.latitude, lon: +p.longitude, label: `${p["place name"]}, ${p["state abbreviation"]} ${zip}`, state: p["state abbreviation"], zip };
+  return { lat: +p.latitude, lon: +p.longitude, label: `${p["place name"]}, ${p["state abbreviation"]} ${zip}`, state: p["state abbreviation"], zip, city: p["place name"] };
 }
 
 async function run(loc) {
@@ -63,6 +63,7 @@ async function run(loc) {
     const p = pt.properties;
     office = p.gridId;
     state = state || p.relativeLocation?.properties?.state;
+    loc.near = p.relativeLocation?.properties?.city;
     const cz = await get(p.county).catch(() => null);
     county = cz?.properties?.name || "";
     if (!loc.label.match(/\d{5}/)) loc.label = `Near ${p.relativeLocation.properties.city}, ${state}`;
@@ -76,7 +77,7 @@ async function run(loc) {
   pushMsg = "";
   renderPush();
   const jobs = [alerts(loc, state), water(loc), fires(loc), quakes(loc), fema(state, county)];
-  resources(state, county);
+  resources(state, county, loc);
   await Promise.allSettled(jobs);
 }
 
@@ -211,15 +212,25 @@ async function fema(state, county) {
 }
 
 // ---- Resources ----
-const resItem = r => `<div class="item"><b>${r.url ? `<a href="${esc(r.url)}">${esc(r.name)}</a>` : esc(r.name)}</b><span>${esc(r.detail || "")}${r.phone ? ` · <a class="tel" href="tel:${esc(r.phone.replace(/[^0-9]/g, ""))}">${esc(r.phone)}</a>` : ""}</span></div>`;
-function resources(state, county) {
+const resItem = r => `<div class="item"><b>${r.url ? `<a href="${esc(r.url)}">${esc(r.name)}</a>` : esc(r.name)}</b><span>${esc(r.detail || "")}${r.phone ? ` · <a class="tel" href="tel:${esc(r.phone.replace(/[^0-9]/g, ""))}">${esc(r.phone)}</a>` : ""}${r.check ? ` · <em>check before relying on it</em>` : ""}</span></div>`;
+function findCity(st, county, loc) {
+  if (!st?.cities) return null;
+  const list = Object.entries(st.cities);
+  const hit = list.find(([, c]) => loc.zip && c.zips.includes(loc.zip))
+    || list.find(([n, c]) => c.county === county && [loc.city, loc.near].some(x => x && x.toLowerCase() === n.toLowerCase()));
+  return hit ? { name: hit[0], ...hit[1] } : null;
+}
+function resources(state, county, loc) {
   const R = window.RESOURCES, st = R.states[state];
   const cols = [];
+  const city = findCity(st, county, loc);
+  if (city) cols.push(`<div><h3>${esc(city.name)}</h3>${city.items.map(resItem).join("")}</div>`);
   if (st && county) {
     const c = [];
-    if (st.counties[county]) c.push({ name: `${county} County`, detail: "Official county website: emergency management, closures, local alerts sign-up", url: st.counties[county] });
+    if (st.counties[county]) c.push({ name: `${county} County`, detail: "Official county website: emergency management, closures, local news", url: st.counties[county] });
+    c.push(...(st.countyItems?.[county] || []));
     const prof = [...st.profile._all, ...(st.profile[county] || [])];
-    cols.push(`<div><h3>County</h3><div class="chips">${prof.map(p => `<span>${esc(p)}</span>`).join("")}</div>${c.map(resItem).join("")}</div>`);
+    cols.push(`<div><h3>${esc(county)} County</h3><div class="chips">${prof.map(p => `<span>${esc(p)}</span>`).join("")}</div>${c.map(resItem).join("")}</div>`);
   }
   if (st) cols.push(`<div><h3>${esc(st.name)}</h3>${st.items.map(resItem).join("")}</div>`);
   else if (state) cols.push(`<div><h3>State</h3><p class="empty">State and county resources for ${esc(state)} aren't in the app yet. Arizona is the first state covered.</p></div>`);
