@@ -1,0 +1,10 @@
+{
+  "name": "Hazard Watch",
+  "short_name": "Hazard Watch",
+  "description": "Severe weather, rivers, wildfire, earthquake and emergency resources by zip code.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#1f3d47",
+  "theme_color": "#1f3d47",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

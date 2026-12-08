@@ -1,0 +1,70 @@
+/*
+VOICE   calm, plain, urgent only where something is active
+IDEA    a county emergency status board: one light per hazard
+PICTURE the board of hazard tiles under the place name, lit by what is active
+COLOUR  storm teal band, white page, warning red / watch orange / advisory gold
+TYPE    Public Sans, 800 for the place and counts, 400 body
+*/
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0f1a1e);--ink:light-dark(#14232a,#e6eef0);--mute:light-dark(#566870,#9db0b6);
+  --line:light-dark(#dfe6e8,#24363c);--card:light-dark(#f4f7f8,#16252a);
+  --band:#1f3d47;--bandInk:#f3f7f8;--gold:#e8b23a;
+  --red:#d42a20;--orange:#ec7a12;--yellow:#e0b100;--ok:#3f8f6b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Public Sans",system-ui,sans-serif;overflow-x:clip}
+a{color:inherit;text-underline-offset:3px}
+.wrap{max-width:1100px;margin:0 auto;padding:0 max(4vw,16px)}
+.top{background:var(--band);color:var(--bandInk);padding:calc(env(safe-area-inset-top) + 20px) 0 28px}
+.search label{display:block;font-size:13px;opacity:.8;margin-bottom:4px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+input,button{font:inherit;font-size:16px;min-height:44px;border-radius:10px}
+input{width:8.5em;padding:0 12px;border:2px solid transparent;background:#fff;color:#14232a;letter-spacing:.06em}
+button{padding:0 16px;border:0;background:var(--gold);color:#14232a;font-weight:800;cursor:pointer}
+button.ghost{background:transparent;color:var(--bandInk);border:1.5px solid rgba(255,255,255,.45);font-weight:600}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.place{margin-top:22px}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
+.sub{margin:6px 0 0;opacity:.85}
+.board{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:22px}
+.tile{display:block;text-decoration:none;background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.14);border-radius:14px;padding:12px 14px;min-height:96px}
+.tile b{display:block;font-size:28px;line-height:1.1;font-weight:800}
+.tile span{font-size:14px;opacity:.9}
+.tile i{display:inline-block;width:10px;height:10px;border-radius:50%;background:#7c9aa3;margin-right:6px}
+.tile.red{background:var(--red);border-color:var(--red)}.tile.orange{background:#b85a06;border-color:var(--orange)}
+.tile.yellow{border-color:var(--yellow)}.tile.yellow i{background:var(--yellow)}.tile.ok i{background:#6fd0a2}
+.tile.red i,.tile.orange i{background:#fff}
+.tile.load{opacity:.55}
+.sec{padding:28px 0 8px;border-bottom:1px solid var(--line)}
+h2{font-size:22px;margin:0 0 12px;font-weight:800}
+.note,.empty{color:var(--mute);font-size:14px;margin:0 0 10px}
+.alert{border-left:6px solid var(--yellow);background:var(--card);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.alert.Extreme,.alert.Severe{border-color:var(--red)}.alert.Moderate{border-color:var(--orange)}
+.alert h3{margin:0;font-size:18px}.alert .meta{font-size:14px;color:var(--mute)}
+.alert details summary{cursor:pointer;font-size:14px;margin-top:6px}
+.alert pre{white-space:pre-wrap;font:14px/1.5 inherit;margin:8px 0 0}
+.more summary{cursor:pointer;color:var(--mute);font-size:14px;padding:8px 0;min-height:44px}
+.fc{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+.fc div{flex:0 0 160px;scroll-snap-align:start;background:var(--card);border-radius:12px;padding:12px}
+.fc b{display:block}.fc .t{font-size:28px;font-weight:800}.fc small{color:var(--mute);font-size:13px;display:block}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}.n{text-align:right;white-space:nowrap}
+.scroll{overflow-x:auto}
+.item{background:var(--card);border-radius:10px;padding:10px 14px;margin-bottom:8px}
+.item b{display:block}.item span{font-size:14px;color:var(--mute)}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+.res h3{font-size:15px;margin:0 0 8px;color:var(--mute);font-weight:600}
+.res .item a{font-weight:600}
+.tel{white-space:nowrap;font-weight:800}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.chips span{background:var(--card);border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:13px}
+.foot{font-size:13px;color:var(--mute);padding:24px 0 calc(env(safe-area-inset-bottom) + 32px)}
+.err{color:#ffd2cc;margin-top:10px}
+@media(max-width:600px){
+  .board{grid-template-columns:repeat(2,minmax(0,1fr))}
+  table{font-size:13px}
+  .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}
+  .stack td{border:0;padding:2px 0;text-align:start}.stack td:first-child{font-weight:600}
+}
+@media(prefers-reduced-motion:no-preference){.tile{transition:background .3s}}

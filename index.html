@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hazard Watch</title>
+<meta name="description" content="Severe weather warnings, river and creek levels, wildfires, earthquakes and emergency resources for any U.S. zip code.">
+<meta name="theme-color" content="#1f3d47">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <form id="f" class="search" autocomplete="off">
+      <label for="zip">Zip code</label>
+      <div class="row">
+        <input id="zip" name="zip" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="85001" required>
+        <button type="submit">Check</button>
+        <button type="button" id="geo" class="ghost">Use my location</button>
+      </div>
+    </form>
+    <div id="place" class="place" aria-live="polite">
+      <h1>Hazard Watch</h1>
+      <p class="sub">Enter a zip code for active warnings, river levels, wildfires, earthquakes and who to call.</p>
+    </div>
+    <div id="board" class="board" hidden></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="alerts" class="sec" hidden>
+    <h2>Warnings for this location</h2>
+    <div id="alertList"></div>
+    <details id="stateAlerts" class="more"><summary></summary><div></div></details>
+  </section>
+
+  <section id="forecast" class="sec" hidden>
+    <h2>Forecast</h2>
+    <div id="fc" class="fc"></div>
+  </section>
+
+  <section id="water" class="sec" hidden>
+    <h2>Rivers and creeks nearby</h2>
+    <p class="note">Live USGS stream gauges within about 35 miles. Flow in cubic feet per second, height in feet.</p>
+    <div class="scroll"><table id="waterT"><thead><tr><th>Gauge</th><th class="n">Flow</th><th class="n">Height</th><th class="n">Distance</th><th>Updated</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="fire" class="sec" hidden>
+    <h2>Wildfires within 100 miles</h2>
+    <div id="fireList"></div>
+  </section>
+
+  <section id="quake" class="sec" hidden>
+    <h2>Earthquakes within 250 km, last 30 days</h2>
+    <div id="quakeList"></div>
+  </section>
+
+  <section id="fema" class="sec" hidden>
+    <h2>Federal disaster declarations</h2>
+    <div id="femaList"></div>
+  </section>
+
+  <section id="res" class="sec" hidden>
+    <h2>Who to call</h2>
+    <div id="resList" class="res"></div>
+  </section>
+
+  <footer class="foot">
+    Data: National Weather Service, U.S. Geological Survey, National Interagency Fire Center, FEMA. Not a replacement for official alerts: keep Wireless Emergency Alerts on and follow local officials. In an emergency call 911.
+  </footer>
+</main>
+
+<script src="data/resources.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
