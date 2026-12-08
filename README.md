@@ -9,6 +9,7 @@ A web app that shows, for any U.S. zip code (or your current location):
 - Earthquakes M2.5+ within 250 km over the last 30 days (USGS)
 - FEMA disaster declarations for the state, marking the ones that cover your county
 - Who to call: county, state and federal resources. Arizona is filled in first.
+- Push alerts: a notification when a new warning is issued for your location, even with the app closed. Needs the small Cloudflare worker in `worker/`; see `worker/SETUP.md`.
 
 It is plain HTML, CSS and JavaScript with no build step and no server. Every data source is a free public API that allows browser access.
 
@@ -29,7 +30,7 @@ Add an entry to `STATES` in `data/resources.js`, following the Arizona one: stat
 
 ## Known limits
 
-- No push notifications yet. Keep your phone's Wireless Emergency Alerts on.
+- Push alerts arrive about a minute after a warning is issued. Keep your phone's Wireless Emergency Alerts on too.
 - National Hurricane Center storm data can't be read from a browser directly, so hurricanes and tropical storms appear through NWS warnings.
 - Zip codes map to one point; large rural zip codes may be miles from where you are. "Use my location" is more exact.
 - The Arizona county website links have not been checked yet.

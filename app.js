@@ -44,10 +44,11 @@ const sevClass = sev => sev === "Extreme" || sev === "Severe" ? "red" : sev === 
 const worst = list => ["Extreme", "Severe", "Moderate", "Minor", "Unknown"].find(s => list.some(a => a.properties.severity === s));
 
 // ---- location ----
+let current = null;
 async function fromZip(zip) {
   const d = await get(`https://api.zippopotam.us/us/${zip}`);
   const p = d.places[0];
-  return { lat: +p.latitude, lon: +p.longitude, label: `${p["place name"]}, ${p["state abbreviation"]} ${zip}`, state: p["state abbreviation"] };
+  return { lat: +p.latitude, lon: +p.longitude, label: `${p["place name"]}, ${p["state abbreviation"]} ${zip}`, state: p["state abbreviation"], zip };
 }
 
 async function run(loc) {
@@ -71,6 +72,9 @@ async function run(loc) {
     $("#place").innerHTML = `<h1>${esc(loc.label)}</h1><p class="err">Weather Service lookup failed (${esc(e.message)}). Other data still loading.</p>`;
   }
 
+  current = loc;
+  pushMsg = "";
+  renderPush();
   const jobs = [alerts(loc, state), water(loc), fires(loc), quakes(loc), fema(state, county)];
   resources(state, county);
   await Promise.allSettled(jobs);
@@ -223,6 +227,80 @@ function resources(state, county) {
   $("#res").hidden = false;
   $("#resList").innerHTML = cols.join("");
 }
+
+// ---- push alerts ----
+const SERVER = (window.HW_CONFIG?.pushServer || "").replace(/\/$/, "");
+const LEVELS = { warnings: "Warnings only", watches: "Warnings and watches", all: "Everything, including advisories" };
+const pushInfo = () => { try { return JSON.parse(store.get("push") || "null"); } catch { return null; } };
+const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+const api = async (path, body) => {
+  const r = await fetch(SERVER + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `alert server answered ${r.status}`);
+  return d;
+};
+const b64uBytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+let pushMsg = "";
+
+function renderPush() {
+  const box = $("#push");
+  if (!SERVER || !current) { box.hidden = true; return; }
+  box.hidden = false;
+  const info = pushInfo();
+  const msg = pushMsg ? `<small>${esc(pushMsg)}</small>` : "";
+  if (!canPush()) {
+    box.innerHTML = isIOS && !standalone
+      ? `<p>To get warning alerts on iPhone, open Hazard Watch from its Home Screen icon (Share → Add to Home Screen first if you haven't).</p>`
+      : `<p>This browser can't receive alerts. Try Chrome, Edge, Firefox or Safari.</p>`;
+    return;
+  }
+  if (info) {
+    const other = info.label !== current.label;
+    box.innerHTML = `<p><b>Alerts on</b> for ${esc(info.label)} · ${esc(LEVELS[info.level])}</p>
+      <div class="row"><button type="button" id="pTest" class="ghost">Send a test</button>
+      ${other ? `<button type="button" id="pMove">Switch alerts to ${esc(current.label)}</button>` : ""}
+      <button type="button" id="pOff" class="ghost">Turn off</button></div>${msg}`;
+  } else {
+    box.innerHTML = `<p>Get a notification when a new warning is issued for ${esc(current.label)}.</p>
+      <div class="row"><select id="pLevel" aria-label="Which alerts">${Object.entries(LEVELS).map(([k, v]) => `<option value="${k}" ${k === "watches" ? "selected" : ""}>${v}</option>`).join("")}</select>
+      <button type="button" id="pOn">Turn on alerts</button></div>${msg}`;
+  }
+}
+
+async function turnOn(level) {
+  // Ask first: Safari only allows the permission prompt straight from the tap.
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw new Error("Notifications are blocked. Allow them for this app in your phone's settings, then try again.");
+  const reg = await navigator.serviceWorker.register("sw.js");
+  await navigator.serviceWorker.ready;
+  const { publicKey } = await api("/vapid");
+  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(publicKey) });
+  const url = location.origin + location.pathname + (current.zip ? "#" + current.zip : "");
+  await api("/subscribe", { subscription: sub.toJSON(), lat: current.lat, lon: current.lon, label: current.label, level, url });
+  store.set("push", JSON.stringify({ label: current.label, level, endpoint: sub.endpoint }));
+}
+async function turnOff() {
+  const info = pushInfo();
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  await api("/unsubscribe", { endpoint: sub?.endpoint || info?.endpoint }).catch(() => {});
+  await sub?.unsubscribe().catch(() => {});
+  try { localStorage.removeItem("push"); } catch {}
+}
+$("#push").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const label = b.textContent;
+  b.disabled = true; b.textContent = "Working…";
+  try {
+    if (b.id === "pOn") { await turnOn($("#pLevel").value); pushMsg = "Done. Tap “Send a test” to check it works."; }
+    else if (b.id === "pMove") { await turnOn(pushInfo().level); pushMsg = "Alerts moved."; }
+    else if (b.id === "pOff") { await turnOff(); pushMsg = "Alerts turned off."; }
+    else if (b.id === "pTest") { await api("/test", { endpoint: pushInfo().endpoint }); pushMsg = "Test sent. It should arrive within a few seconds."; }
+  } catch (err) { pushMsg = err.message; b.disabled = false; b.textContent = label; }
+  renderPush();
+});
 
 // ---- wiring ----
 $("#f").addEventListener("submit", async e => {

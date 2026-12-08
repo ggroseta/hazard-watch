@@ -1,0 +1,13 @@
+name = "hazard-watch-alerts"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[[kv_namespaces]]
+binding = "SUBS"
+id = "PASTE_NAMESPACE_ID_HERE"
+
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+CONTACT = "https://ggroseta.github.io/hazard-watch/"
