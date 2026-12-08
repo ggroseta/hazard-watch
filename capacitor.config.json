@@ -1,0 +1,14 @@
+{
+  "appId": "com.chuckwagonapps.hazardwatch",
+  "appName": "Hazard Watch",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#1f3d47"
+  },
+  "plugins": {
+    "FirebaseMessaging": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

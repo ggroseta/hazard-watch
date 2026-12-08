@@ -129,4 +129,50 @@ assert.equal((await call("/health")).body.subscribers, 0);
 // 8. bad input is refused
 assert.equal((await call("/subscribe", { subscription: { endpoint: "http://insecure" }, lat: 1, lon: 1 })).status, 400);
 
+// ---------- iPhone app path (Firebase Cloud Messaging) ----------
+const rsa = await subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+const pem = "-----BEGIN PRIVATE KEY-----\n" + Buffer.from(await subtle.exportKey("pkcs8", rsa.privateKey)).toString("base64").replace(/.{64}/g, "$&\n") + "\n-----END PRIVATE KEY-----\n";
+env.FCM_SERVICE_ACCOUNT = JSON.stringify({ project_id: "hw-test", client_email: "svc@hw-test.iam.gserviceaccount.com", private_key: pem, token_uri: "https://oauth2.googleapis.com/token" });
+const fcmSent = []; let fcmStatus = 200, tokenCalls = 0;
+const webFetch = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+  url = String(url);
+  if (url === "https://oauth2.googleapis.com/token") {
+    tokenCalls++;
+    const assertion = new URLSearchParams(init.body).get("assertion");
+    const [h, c, sgn] = assertion.split(".");
+    assert.ok(await subtle.verify("RSASSA-PKCS1-v1_5", rsa.publicKey, unb64u(sgn), Buffer.from(`${h}.${c}`)), "Google JWT signature");
+    const cl = JSON.parse(Buffer.from(c, "base64url"));
+    assert.equal(cl.iss, "svc@hw-test.iam.gserviceaccount.com");
+    assert.equal(cl.scope, "https://www.googleapis.com/auth/firebase.messaging");
+    return new Response(JSON.stringify({ access_token: "ya29.test", expires_in: 3600 }), { status: 200 });
+  }
+  if (url === "https://fcm.googleapis.com/v1/projects/hw-test/messages:send") {
+    assert.equal(init.headers.Authorization, "Bearer ya29.test");
+    const m = JSON.parse(init.body).message;
+    fcmSent.push(m);
+    return new Response(fcmStatus === 200 ? "{}" : JSON.stringify({ error: { status: "NOT_FOUND" } }), { status: fcmStatus });
+  }
+  return webFetch(url, init);
+};
+const TOKEN = "fA1b2C3d4E5f6G7h8I9j0:APA91bHtestTokenValue_-";
+active = [alert("b1", "Excessive Heat Warning")];
+assert.equal((await call("/subscribe", { fcmToken: TOKEN, lat: 34.74, lon: -112.03, label: "Cottonwood, AZ 86326", url: "https://x.github.io/hazard-watch/#86326" })).status, 200);
+assert.equal((await call("/test", { endpoint: "fcm:" + TOKEN })).status, 200);
+assert.equal(fcmSent.at(-1).token, TOKEN);
+assert.equal(fcmSent.at(-1).notification.title, "Hazard Watch test");
+active = [...active, alert("b2", "Flash Flood Warning")];
+await tick(); await tick();
+const f = fcmSent.filter(m => m.notification.title === "Flash Flood Warning");
+assert.equal(f.length, 1, "FCM: new warning sent once");
+assert.equal(f[0].data.url, "https://x.github.io/hazard-watch/#86326");
+assert.equal(f[0].apns.payload.aps["interruption-level"], "time-sensitive");
+assert.equal(f[0].apns.headers["apns-priority"], "10");
+assert.equal(tokenCalls, 1, "Google access token reused");
+assert.equal((await call("/subscribe", { fcmToken: "bad token!", lat: 1, lon: 1 })).status, 400);
+fcmStatus = 404;
+active = [...active, alert("b3", "Dust Storm Warning")];
+await tick();
+assert.equal((await call("/health")).body.subscribers, 0, "deleted app removed");
+
 console.log("all worker tests passed");

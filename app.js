@@ -243,7 +243,11 @@ function resources(state, county, loc) {
 const SERVER = (window.HW_CONFIG?.pushServer || "").replace(/\/$/, "");
 const LEVELS = { warnings: "Warnings only", watches: "Warnings and watches", all: "Everything, including advisories" };
 const pushInfo = () => { try { return JSON.parse(store.get("push") || "null"); } catch { return null; } };
-const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+// Inside the iPhone app (Capacitor) notifications go through Firebase; in a browser, through Web Push.
+const NATIVE = !!window.Capacitor?.isNativePlatform?.();
+const plugin = name => window.Capacitor?.Plugins?.[name] || window.Capacitor?.registerPlugin?.(name);
+const SITE = window.HW_CONFIG?.siteUrl || location.origin + location.pathname;
+const canPush = () => NATIVE || ("serviceWorker" in navigator && "PushManager" in window && "Notification" in window);
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 const api = async (path, body) => {
@@ -280,7 +284,17 @@ function renderPush() {
   }
 }
 
+async function turnOnNative(level) {
+  const FM = plugin("FirebaseMessaging");
+  const perm = await FM.requestPermissions();
+  if (perm.receive !== "granted") throw new Error("Notifications are off for Hazard Watch. Turn them on in Settings → Notifications → Hazard Watch, then try again.");
+  const { token } = await FM.getToken();
+  const url = SITE + (current.zip ? "#" + current.zip : "");
+  await api("/subscribe", { fcmToken: token, lat: current.lat, lon: current.lon, label: current.label, level, url });
+  store.set("push", JSON.stringify({ label: current.label, level, endpoint: "fcm:" + token }));
+}
 async function turnOn(level) {
+  if (NATIVE) return turnOnNative(level);
   // Ask first: Safari only allows the permission prompt straight from the tap.
   const perm = await Notification.requestPermission();
   if (perm !== "granted") throw new Error("Notifications are blocked. Allow them for this app in your phone's settings, then try again.");
@@ -294,6 +308,12 @@ async function turnOn(level) {
 }
 async function turnOff() {
   const info = pushInfo();
+  if (NATIVE) {
+    await api("/unsubscribe", { endpoint: info?.endpoint }).catch(() => {});
+    await plugin("FirebaseMessaging").deleteToken().catch(() => {});
+    try { localStorage.removeItem("push"); } catch {}
+    return;
+  }
   const reg = await navigator.serviceWorker.getRegistration();
   const sub = await reg?.pushManager.getSubscription();
   await api("/unsubscribe", { endpoint: sub?.endpoint || info?.endpoint }).catch(() => {});
@@ -323,13 +343,27 @@ $("#f").addEventListener("submit", async e => {
   try { await run(await fromZip(zip)); }
   catch (err) { $("#place").innerHTML = `<h1>Zip ${esc(zip)}</h1><p class="err">Couldn't find that zip code (${esc(err.message)}).</p>`; }
 });
-$("#geo").addEventListener("click", () => {
+$("#geo").addEventListener("click", async () => {
+  if (NATIVE) {
+    $("#geo").textContent = "Locating…";
+    try {
+      const p = await plugin("Geolocation").getCurrentPosition({ timeout: 10000 });
+      $("#geo").textContent = "Use my location";
+      run({ lat: p.coords.latitude, lon: p.coords.longitude, label: "Your location" });
+    } catch { $("#geo").textContent = "Location unavailable"; }
+    return;
+  }
   if (!navigator.geolocation) return;
   $("#geo").textContent = "Locating…";
   navigator.geolocation.getCurrentPosition(
     p => { $("#geo").textContent = "Use my location"; run({ lat: p.coords.latitude, lon: p.coords.longitude, label: "Your location" }); },
     () => { $("#geo").textContent = "Location unavailable"; },
     { timeout: 10000 });
+});
+// Tapping an alert in the iPhone app opens the location it was for.
+if (NATIVE) plugin("FirebaseMessaging")?.addListener?.("notificationActionPerformed", e => {
+  const zip = ((e?.notification?.data?.url || "").match(/#(\d{5})$/) || [])[1];
+  if (zip) { $("#zip").value = zip; $("#f").requestSubmit(); }
 });
 const start = (location.hash.match(/^#(\d{5})$/) || [])[1] || store.get("zip");
 if (start) { $("#zip").value = start; $("#f").requestSubmit(); }

@@ -5,6 +5,8 @@
 //
 // One file, no packages: paste it into the Cloudflare dashboard editor.
 // Needs one KV namespace bound as SUBS and a cron trigger of "* * * * *".
+// iPhone app alerts go through Firebase Cloud Messaging and need one secret,
+// FCM_SERVICE_ACCOUNT: the Firebase service-account JSON file's contents.
 // Optional variables: CONTACT (sent to NWS as User-Agent and to push services
 // as the VAPID subject; an https: or mailto: URL), MAX_SUBS (default 50).
 //
@@ -88,15 +90,23 @@ async function saveSubs(env, subs) {
 }
 
 function cleanSub(b) {
+  if (b && typeof b.fcmToken === "string") {
+    // iPhone app: a Firebase registration token instead of a browser subscription.
+    if (!/^[\w:.-]{20,400}$/.test(b.fcmToken)) return null;
+    return cleanPlace(b, { endpoint: "fcm:" + b.fcmToken });
+  }
   const s = b && b.subscription;
   if (!s || typeof s.endpoint !== "string" || !s.endpoint.startsWith("https://")) return null;
   if (!s.keys || typeof s.keys.p256dh !== "string" || typeof s.keys.auth !== "string") return null;
+  return cleanPlace(b, { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } });
+}
+
+function cleanPlace(b, base) {
   const lat = +b.lat, lon = +b.lon;
   if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   const level = ["warnings", "watches", "all"].includes(b.level) ? b.level : "watches";
   return {
-    endpoint: s.endpoint,
-    keys: { p256dh: s.keys.p256dh, auth: s.keys.auth },
+    ...base,
     lat: +lat.toFixed(4),
     lon: +lon.toFixed(4),
     label: String(b.label || "your location").slice(0, 80),
@@ -231,6 +241,7 @@ export async function encryptPayload(p256dh, auth, plaintext) {
 }
 
 async function sendPush(env, sub, message) {
+  if (sub.endpoint.startsWith("fcm:")) return sendFcm(env, sub.endpoint.slice(4), message);
   const body = await encryptPayload(sub.keys.p256dh, sub.keys.auth, JSON.stringify(message));
   return fetch(sub.endpoint, {
     method: "POST",
@@ -243,4 +254,53 @@ async function sendPush(env, sub, message) {
     },
     body,
   });
+}
+
+// ---------- Firebase Cloud Messaging (iPhone app) ----------
+
+let fcmAuth = null; // { token, exp, project }
+
+async function fcmAccess(env) {
+  if (fcmAuth && fcmAuth.exp > Date.now() + 60e3) return fcmAuth;
+  if (!env.FCM_SERVICE_ACCOUNT) throw new Error("FCM_SERVICE_ACCOUNT is not set");
+  const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT);
+  const der = unb64u(sa.private_key.replace(/-----[^-]+-----|\s/g, "").replace(/\+/g, "-").replace(/\//g, "_"));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64u(enc.encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const claims = b64u(enc.encode(JSON.stringify({
+    iss: sa.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging",
+    aud: sa.token_uri || "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600,
+  })));
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, enc.encode(`${head}.${claims}`));
+  const r = await fetch(sa.token_uri || "https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: `grant_type=${encodeURIComponent("urn:ietf:params:oauth:grant-type:jwt-bearer")}&assertion=${head}.${claims}.${b64u(sig)}`,
+  });
+  const d = await r.json();
+  if (!r.ok || !d.access_token) throw new Error("Google sign-in failed: " + (d.error_description || d.error || r.status));
+  fcmAuth = { token: d.access_token, exp: Date.now() + (d.expires_in || 3600) * 1000, project: sa.project_id };
+  return fcmAuth;
+}
+
+async function sendFcm(env, token, message) {
+  const a = await fcmAccess(env);
+  const urgent = message.severity === "Extreme" || message.severity === "Severe";
+  const r = await fetch(`https://fcm.googleapis.com/v1/projects/${a.project}/messages:send`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${a.token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ message: {
+      token,
+      notification: { title: message.title, body: message.body },
+      data: { url: message.url || "", tag: message.tag || "" },
+      apns: {
+        headers: { "apns-priority": "10", ...(message.tag ? { "apns-collapse-id": String(message.tag).slice(-64) } : {}) },
+        payload: { aps: { sound: "default", "thread-id": "alerts", "interruption-level": urgent ? "time-sensitive" : "active" } },
+      },
+    } }),
+  });
+  // An app that was deleted or whose token expired answers 404 UNREGISTERED: report it as gone.
+  if (r.status === 404) return { ok: false, status: 410 };
+  return { ok: r.ok, status: r.status };
 }
