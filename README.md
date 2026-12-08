@@ -13,6 +13,12 @@ A web app that shows, for any U.S. zip code (or your current location):
 
 It is plain HTML, CSS and JavaScript with no build step and no server. Every data source is a free public API that allows browser access.
 
+## iPhone app
+
+The same code is packaged as an iPhone app with Capacitor (`ios/`), adding a home screen
+widget and Hazard Watch Plus (up to 5 locations, river level alerts, wildfire alerts).
+Status and next steps: `HANDOFF.md`. Store text: `store/listing.md`.
+
 ## Run it locally
 
     python3 -m http.server 8000

@@ -1,19 +1,24 @@
-// Hazard Watch push worker (Cloudflare Workers).
+// Hazard Watch alert worker (Cloudflare Workers).
 //
-// Every minute it asks the National Weather Service for active alerts at each
-// registered location and sends a Web Push notification for each new one.
+// Each phone ("device") keeps a list of what it wants to hear about:
+//   - places: Weather Service warnings for up to 5 locations (1 without Plus)
+//   - rivers: a USGS gauge rising above a chosen height or flow (Plus)
+//   - fire:   a new wildfire starting within 10, 25 or 50 miles of any place (Plus)
+// A cron trigger runs every minute: warnings every run, rivers and fires every 5 minutes.
 //
-// One file, no packages: paste it into the Cloudflare dashboard editor.
-// Needs one KV namespace bound as SUBS and a cron trigger of "* * * * *".
-// iPhone app alerts go through Firebase Cloud Messaging and need one secret,
-// FCM_SERVICE_ACCOUNT: the Firebase service-account JSON file's contents.
-// Optional variables: CONTACT (sent to NWS as User-Agent and to push services
-// as the VAPID subject; an https: or mailto: URL), MAX_SUBS (default 50).
-//
-// The VAPID key pair is generated on first use and kept in KV, so there are no
-// secrets to set by hand.
+// One file, no packages. Needs a KV namespace bound as SUBS and a cron of "* * * * *".
+// Secrets: FCM_SERVICE_ACCOUNT (Firebase service-account JSON, for the iPhone app),
+//          REVENUECAT_SECRET (RevenueCat secret API key, to confirm Plus purchases).
+// Variables: CONTACT (https: or mailto: URL), MAX_SUBS (default 500),
+//            PLUS_TEST_USERS (comma-separated app user ids given Plus without paying).
+// The Web Push (VAPID) key pair is generated on first use and kept in KV.
 
 const NWS = "https://api.weather.gov";
+const USGS = "https://waterservices.usgs.gov/nwis/iv/";
+const FIRES = "https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0/query";
+const FREE = { places: 1, rivers: 0 }, PLUS = { places: 5, rivers: 10 };
+const RADII = [10, 25, 50];
+const STALE_MS = 6 * 3600e3; // ignore gauge readings older than this
 
 export default {
   async fetch(req, env) {
@@ -28,42 +33,44 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
 
     try {
-      if (url.pathname === "/" || url.pathname === "/health") {
+      const path = url.pathname;
+      if (path === "/" || path === "/health") {
         const subs = await loadSubs(env);
         return json({ ok: true, subscribers: subs.length });
       }
-      if (url.pathname === "/vapid" && req.method === "GET") {
-        const v = await vapidKeys(env);
-        return json({ publicKey: v.publicKey });
+      if (path === "/vapid" && req.method === "GET") {
+        return json({ publicKey: (await vapidKeys(env)).publicKey });
       }
-      if (url.pathname === "/subscribe" && req.method === "POST") {
-        const body = await req.json();
-        const sub = cleanSub(body);
-        if (!sub) return json({ error: "Bad subscription" }, 400);
-        const subs = (await loadSubs(env)).filter(s => s.endpoint !== sub.endpoint);
-        if (subs.length >= (+env.MAX_SUBS || 50)) return json({ error: "Alert list is full" }, 429);
-        // Start with what's already active, so turning alerts on doesn't replay old warnings.
-        sub.seen = (await activeAlerts(env, sub.lat, sub.lon)).map(a => a.id);
-        subs.push(sub);
-        await saveSubs(env, subs);
-        return json({ ok: true, active: sub.seen.length });
+      // Older web pages send one location here; it's the same as /device with one place.
+      if (path === "/subscribe" && req.method === "POST") {
+        const b = await req.json();
+        return json(...await saveDevice(env, { ...b, places: [{ id: "p1", lat: b.lat, lon: b.lon, label: b.label, url: b.url, level: b.level }] }));
       }
-      if (url.pathname === "/unsubscribe" && req.method === "POST") {
+      if (path === "/device" && req.method === "POST") {
+        return json(...await saveDevice(env, await req.json()));
+      }
+      if (path === "/device/get" && req.method === "POST") {
+        const { endpoint } = await req.json();
+        const d = (await loadSubs(env)).find(s => s.endpoint === endpoint);
+        return d ? json(publicView(d)) : json({ error: "Not subscribed" }, 404);
+      }
+      if (path === "/unsubscribe" && req.method === "POST") {
         const { endpoint } = await req.json();
         const subs = await loadSubs(env);
         const left = subs.filter(s => s.endpoint !== endpoint);
         if (left.length !== subs.length) await saveSubs(env, left);
         return json({ ok: true });
       }
-      if (url.pathname === "/test" && req.method === "POST") {
+      if (path === "/test" && req.method === "POST") {
         const { endpoint } = await req.json();
-        const sub = (await loadSubs(env)).find(s => s.endpoint === endpoint);
-        if (!sub) return json({ error: "Not subscribed" }, 404);
-        const r = await sendPush(env, sub, {
+        const d = (await loadSubs(env)).find(s => s.endpoint === endpoint);
+        if (!d) return json({ error: "Not subscribed" }, 404);
+        const names = d.places.map(p => p.label).join(", ");
+        const r = await sendPush(env, d, {
           title: "Hazard Watch test",
-          body: `Alerts are on for ${sub.label}. You'll be notified when a new one is issued.`,
+          body: `Alerts are on for ${names}. You'll be notified when a new one is issued.`,
           tag: "test",
-          url: sub.url,
+          url: d.places[0]?.url,
         });
         return json({ ok: r.ok, status: r.status }, r.ok ? 200 : 502);
       }
@@ -73,92 +80,232 @@ export default {
     }
   },
 
-  async scheduled(_event, env, ctx) {
-    ctx.waitUntil(checkAll(env));
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(checkAll(env, event.scheduledTime || Date.now()));
   },
 };
 
-// ---------- subscribers ----------
-// All subscribers live in one KV value so each run costs one read, and a write
-// only when something changed (KV's free tier allows 1,000 writes a day).
+// ---------- devices ----------
+// All devices live in one KV value: one read per run, and a write only when
+// something changed (KV's free tier allows 1,000 writes a day).
 
 async function loadSubs(env) {
-  return (await env.SUBS.get("subs", "json")) || [];
+  return ((await env.SUBS.get("subs", "json")) || []).map(upgrade);
 }
 async function saveSubs(env, subs) {
   await env.SUBS.put("subs", JSON.stringify(subs));
 }
+// Records saved before Plus had one location at the top level.
+function upgrade(d) {
+  if (d.places) return d;
+  const { lat, lon, label, url, level, seen, ...rest } = d;
+  return { ...rest, places: [{ id: "p1", lat, lon, label, url, level, seen: seen || [] }], rivers: [], fire: null };
+}
+const publicView = d => ({
+  plus: hasPlus(d),
+  places: d.places.map(({ seen, ...p }) => p),
+  rivers: d.rivers.map(({ lastAbove, ...r }) => r),
+  fire: d.fire ? { radiusMi: d.fire.radiusMi } : null,
+});
+const hasPlus = d => !!d.plusUntil && d.plusUntil > Date.now();
 
-function cleanSub(b) {
+function cleanEndpoint(b) {
   if (b && typeof b.fcmToken === "string") {
     // iPhone app: a Firebase registration token instead of a browser subscription.
-    if (!/^[\w:.-]{20,400}$/.test(b.fcmToken)) return null;
-    return cleanPlace(b, { endpoint: "fcm:" + b.fcmToken });
+    return /^[\w:.-]{20,400}$/.test(b.fcmToken) ? { endpoint: "fcm:" + b.fcmToken } : null;
   }
   const s = b && b.subscription;
   if (!s || typeof s.endpoint !== "string" || !s.endpoint.startsWith("https://")) return null;
   if (!s.keys || typeof s.keys.p256dh !== "string" || typeof s.keys.auth !== "string") return null;
-  return cleanPlace(b, { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } });
+  return { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } };
 }
+const httpsUrl = u => (typeof u === "string" && u.startsWith("https://") ? u.slice(0, 300) : undefined);
+const shortId = v => String(v || "").replace(/[^\w-]/g, "").slice(0, 40);
 
-function cleanPlace(b, base) {
-  const lat = +b.lat, lon = +b.lon;
+function cleanPlace(p, i) {
+  const lat = +p?.lat, lon = +p?.lon;
   if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
-  const level = ["warnings", "watches", "all"].includes(b.level) ? b.level : "watches";
   return {
-    ...base,
+    id: shortId(p.id) || `p${i + 1}`,
     lat: +lat.toFixed(4),
     lon: +lon.toFixed(4),
-    label: String(b.label || "your location").slice(0, 80),
-    url: typeof b.url === "string" && b.url.startsWith("https://") ? b.url.slice(0, 300) : undefined,
-    level,
+    label: String(p.label || "your location").slice(0, 80),
+    url: httpsUrl(p.url),
+    level: ["warnings", "watches", "all"].includes(p.level) ? p.level : "watches",
     seen: [],
-    created: new Date().toISOString(),
   };
 }
+function cleanRiver(r, i) {
+  const site = String(r?.site || "");
+  const above = +r?.above;
+  if (!/^\d{8,15}$/.test(site) || !["00065", "00060"].includes(r?.param) || !isFinite(above) || above <= 0) return null;
+  return { id: shortId(r.id) || `r${i + 1}`, site, param: r.param, above, name: String(r.name || site).slice(0, 80), url: httpsUrl(r.url), lastAbove: null };
+}
 
-// ---------- the minute check ----------
+// Create or replace a device's alert list. Returns [body, status] for json().
+async function saveDevice(env, b) {
+  const base = cleanEndpoint(b);
+  if (!base) return [{ error: "Bad subscription" }, 400];
+  const places = (Array.isArray(b.places) ? b.places : []).map(cleanPlace);
+  const rivers = (Array.isArray(b.rivers) ? b.rivers : []).map(cleanRiver);
+  if (!places.length || places.some(p => !p) || rivers.some(r => !r)) return [{ error: "Bad subscription" }, 400];
+  const fire = b.fire && RADII.includes(+b.fire.radiusMi) ? { radiusMi: +b.fire.radiusMi, seen: [] } : null;
 
-async function checkAll(env) {
+  const subs = await loadSubs(env);
+  const old = subs.find(s => s.endpoint === base.endpoint);
+  const userId = shortId(b.userId) || old?.userId;
+  const d = { ...base, userId, created: old?.created || new Date().toISOString(), plusUntil: old?.plusUntil, plusChecked: old?.plusChecked, places, rivers, fire };
+
+  const wantsPlus = places.length > FREE.places || rivers.length > FREE.rivers || !!fire;
+  if (wantsPlus) {
+    await refreshPlus(env, d, true);
+    if (!hasPlus(d)) return [{ error: "Hazard Watch Plus is needed for more than one location, river alerts and fire alerts.", plusRequired: true }, 402];
+  }
+  if (places.length > PLUS.places || rivers.length > PLUS.rivers) return [{ error: `Up to ${PLUS.places} locations and ${PLUS.rivers} river alerts.` }, 400];
+  if (!old && subs.length >= (+env.MAX_SUBS || 500)) return [{ error: "Alert list is full" }, 429];
+
+  // Carry over what was already seen, and start new entries from what's happening now,
+  // so saving never replays old warnings or fires.
+  for (const p of places) {
+    const prev = old?.places.find(q => q.lat === p.lat && q.lon === p.lon);
+    p.seen = prev ? prev.seen : (await activeAlerts(env, p.lat, p.lon)).map(a => a.id);
+  }
+  if (rivers.length) {
+    const now = await gaugeReadings(env, rivers.map(r => r.site)).catch(() => new Map());
+    for (const r of rivers) {
+      const prev = old?.rivers.find(q => q.site === r.site && q.param === r.param && q.above === r.above);
+      const v = now.get(`${r.site}:${r.param}`);
+      r.lastAbove = prev ? prev.lastAbove : v ? v.value >= r.above : null;
+    }
+  }
+  if (fire) fire.seen = old?.fire ? old.fire.seen : [...(await firesNear(env, places, fire.radiusMi)).keys()];
+
+  const next = subs.filter(s => s.endpoint !== d.endpoint);
+  next.push(d);
+  await saveSubs(env, next);
+  return [{ ok: true, ...publicView(d) }, 200];
+}
+
+// ---------- Plus (RevenueCat) ----------
+
+async function refreshPlus(env, d, force) {
+  if (!d.userId) return;
+  if (!force && d.plusChecked && Date.now() - d.plusChecked < 6 * 3600e3) return;
+  d.plusChecked = Date.now();
+  const testers = String(env.PLUS_TEST_USERS || "").split(",").map(s => s.trim()).filter(Boolean);
+  if (testers.includes(d.userId)) { d.plusUntil = Date.now() + 30 * 864e5; return; }
+  if (!env.REVENUECAT_SECRET) return;
+  const r = await fetch(`${env.REVENUECAT_BASE || "https://api.revenuecat.com"}/v1/subscribers/${encodeURIComponent(d.userId)}`, {
+    headers: { Authorization: `Bearer ${env.REVENUECAT_SECRET}`, Accept: "application/json" },
+  });
+  if (!r.ok) return; // keep whatever we knew; try again later
+  const e = (await r.json())?.subscriber?.entitlements?.plus;
+  if (!e) { d.plusUntil = 0; return; }
+  // A lifetime purchase has no expiry date.
+  d.plusUntil = e.expires_date ? Date.parse(e.expires_date) : Date.now() + 3650 * 864e5;
+}
+
+// When Plus lapses, fall back to the free tier and say so once.
+async function enforceTier(env, d) {
+  const extra = d.places.length > FREE.places || d.rivers.length || d.fire;
+  if (!extra) return false;
+  if (hasPlus(d)) return false;
+  await refreshPlus(env, d, false).catch(() => {});
+  if (hasPlus(d) || !d.plusChecked || Date.now() - d.plusChecked > 60e3) return false; // only act on a fresh answer
+  d.places = d.places.slice(0, FREE.places);
+  d.rivers = [];
+  d.fire = null;
+  await sendPush(env, d, {
+    title: "Hazard Watch Plus has ended",
+    body: `Warning alerts continue for ${d.places[0].label}. Resubscribe in the app for more locations, river and fire alerts.`,
+    tag: "plus-ended",
+    url: d.places[0].url,
+  }).catch(() => {});
+  return true;
+}
+
+// ---------- the scheduled check ----------
+
+async function checkAll(env, when) {
   const subs = await loadSubs(env);
   if (!subs.length) return;
+  const minute = Math.floor(when / 60e3);
+  const slow = minute % 5 === 0; // rivers and fires every 5 minutes
+  let changed = false;
+  const gone = new Set();
+  const push = async (d, msg) => {
+    if (gone.has(d.endpoint)) return;
+    const r = await sendPush(env, d, msg).catch(() => ({ ok: false, status: 0 }));
+    if (r.status === 404 || r.status === 410) gone.add(d.endpoint); // app deleted or alerts turned off
+  };
 
-  // One NWS request per distinct point.
+  if (slow) for (const d of subs) if (await enforceTier(env, d)) changed = true;
+
+  // Weather Service warnings: one request per distinct point.
   const points = new Map();
-  for (const s of subs) points.set(`${s.lat},${s.lon}`, null);
+  for (const d of subs) for (const p of d.places) points.set(`${p.lat},${p.lon}`, null);
   await Promise.all([...points.keys()].map(async k => {
     const [lat, lon] = k.split(",");
     try { points.set(k, await activeAlerts(env, lat, lon)); } catch { points.set(k, null); }
   }));
-
-  let changed = false;
-  const keep = [];
-  for (const s of subs) {
-    const alerts = points.get(`${s.lat},${s.lon}`);
-    if (!alerts) { keep.push(s); continue; } // NWS hiccup: try again next minute
-    const seen = new Set(s.seen);
-    let gone = false;
+  for (const d of subs) for (const p of d.places) {
+    const alerts = points.get(`${p.lat},${p.lon}`);
+    if (!alerts) continue; // NWS hiccup: try again next minute
+    const seen = new Set(p.seen);
     for (const a of alerts) {
       if (seen.has(a.id)) continue;
-      const p = a.properties;
+      const q = a.properties;
       // An update or extension of a warning already sent references the earlier one: don't repeat it.
-      const isUpdate = (p.references || []).some(r => seen.has(r["@id"]) || seen.has(r.identifier));
-      if (p.messageType === "Cancel" || isUpdate || !wanted(s.level, p)) continue;
-      const r = await sendPush(env, s, {
-        title: p.event,
-        body: `${s.label}: ${p.headline || p.areaDesc || ""}`.slice(0, 300),
-        tag: a.id,
-        severity: p.severity,
-        url: s.url,
-      }).catch(() => ({ ok: false, status: 0 }));
-      if (r.status === 404 || r.status === 410) { gone = true; break; } // phone unsubscribed
+      const isUpdate = (q.references || []).some(r => seen.has(r["@id"]) || seen.has(r.identifier));
+      if (q.messageType === "Cancel" || isUpdate || !wanted(p.level, q)) continue;
+      await push(d, { title: q.event, body: `${p.label}: ${q.headline || q.areaDesc || ""}`.slice(0, 300), tag: a.id, severity: q.severity, url: p.url });
     }
     const now = alerts.map(a => a.id);
-    if (gone) { changed = true; continue; }
-    if (now.length !== s.seen.length || now.some(id => !seen.has(id))) { s.seen = now; changed = true; }
-    keep.push(s);
+    if (now.length !== p.seen.length || now.some(id => !seen.has(id))) { p.seen = now; changed = true; }
   }
-  if (changed) await saveSubs(env, keep);
+
+  if (slow) {
+    // River gauges: one USGS request for every gauge anyone watches.
+    const sites = [...new Set(subs.flatMap(d => d.rivers.map(r => r.site)))];
+    const readings = sites.length ? await gaugeReadings(env, sites).catch(() => null) : null;
+    if (readings) for (const d of subs) for (const r of d.rivers) {
+      const v = readings.get(`${r.site}:${r.param}`);
+      if (!v) continue;
+      const unit = r.param === "00065" ? "ft" : "cfs";
+      const fmt = n => `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${unit}`;
+      if (r.lastAbove === false && v.value >= r.above) {
+        await push(d, { title: `${r.name} is rising`, body: `Now ${fmt(v.value)}, above your alert level of ${fmt(r.above)}.`, tag: `river-${r.site}-${r.param}`, severity: "Severe", url: r.url });
+        r.lastAbove = true; changed = true;
+      } else if (r.lastAbove === true && v.value < r.above * 0.95) {
+        // A 5% margin so a reading hovering at the line doesn't buzz every 15 minutes.
+        await push(d, { title: `${r.name} is back down`, body: `Now ${fmt(v.value)}, below your alert level of ${fmt(r.above)}.`, tag: `river-${r.site}-${r.param}`, severity: "Minor", url: r.url });
+        r.lastAbove = false; changed = true;
+      } else if (r.lastAbove === null) {
+        r.lastAbove = v.value >= r.above; changed = true;
+      }
+    }
+
+    // Wildfires: one query per device (its places share one radius).
+    for (const d of subs) {
+      if (!d.fire || gone.has(d.endpoint)) continue;
+      const fires = await firesNear(env, d.places, d.fire.radiusMi).catch(() => null);
+      if (!fires) continue;
+      const seen = new Set(d.fire.seen);
+      for (const [id, f] of fires) {
+        if (seen.has(id)) continue;
+        await push(d, {
+          title: `New wildfire: ${f.name}`,
+          body: `${Math.round(f.miles)} miles from ${f.place}${f.acres ? `, about ${Math.round(f.acres).toLocaleString("en-US")} acres` : ""}. Follow local officials for evacuation orders.`,
+          tag: `fire-${id}`, severity: f.miles <= 10 ? "Severe" : "Moderate", url: f.url,
+        });
+      }
+      const now = [...fires.keys()];
+      if (now.length !== d.fire.seen.length || now.some(id => !seen.has(id))) { d.fire.seen = now; changed = true; }
+    }
+  }
+
+  if (gone.size) changed = true;
+  if (changed) await saveSubs(env, subs.filter(d => !gone.has(d.endpoint)));
 }
 
 function wanted(level, p) {
@@ -175,6 +322,48 @@ async function activeAlerts(env, lat, lon) {
   if (!r.ok) throw new Error(`NWS ${r.status}`);
   const d = await r.json();
   return d.features || [];
+}
+
+// Latest reading per "site:param", skipping missing and stale values.
+async function gaugeReadings(env, sites) {
+  const r = await fetch(`${env.USGS_BASE || USGS}?format=json&sites=${sites.join(",")}&parameterCd=00060,00065&siteStatus=active`);
+  if (!r.ok) throw new Error(`USGS ${r.status}`);
+  const out = new Map();
+  for (const ts of (await r.json()).value?.timeSeries || []) {
+    const v = ts.values?.[0]?.value?.at(-1);
+    if (!v || +v.value === ts.variable.noDataValue || Date.now() - Date.parse(v.dateTime) > STALE_MS) continue;
+    out.set(`${ts.sourceInfo.siteCode[0].value}:${ts.variable.variableCode[0].value}`, { value: +v.value, time: v.dateTime });
+  }
+  return out;
+}
+
+const milesBetween = (a, b, c, d) => {
+  const t = Math.PI / 180, x = Math.sin((c - a) * t / 2) ** 2 + Math.cos(a * t) * Math.cos(c * t) * Math.sin((d - b) * t / 2) ** 2;
+  return 3958.8 * 2 * Math.asin(Math.sqrt(x));
+};
+
+// Active wildfires within the radius of any of the places: id -> details (nearest place).
+async function firesNear(env, places, radiusMi) {
+  const out = new Map();
+  for (const p of places) {
+    const q = new URLSearchParams({
+      where: "IncidentTypeCategory='WF'", geometry: `${p.lon},${p.lat}`, geometryType: "esriGeometryPoint",
+      inSR: "4326", outSR: "4326", distance: String(radiusMi), units: "esriSRUnit_StatuteMile",
+      outFields: "UniqueFireIdentifier,IncidentName,IncidentSize", f: "json",
+    });
+    const r = await fetch(`${env.FIRES_BASE || FIRES}?${q}`);
+    if (!r.ok) throw new Error(`fires ${r.status}`);
+    const d = await r.json();
+    if (d.error) throw new Error(d.error.message);
+    for (const f of d.features || []) {
+      const id = f.attributes.UniqueFireIdentifier;
+      if (!id) continue;
+      const miles = milesBetween(p.lat, p.lon, f.geometry.y, f.geometry.x);
+      if (out.has(id) && out.get(id).miles <= miles) continue;
+      out.set(id, { name: String(f.attributes.IncidentName || "Unnamed").replace(/\s+fire$/i, "") + " Fire", acres: f.attributes.IncidentSize, miles, place: p.label, url: p.url });
+    }
+  }
+  return out;
 }
 
 // ---------- Web Push (RFC 8291 encryption, RFC 8292 VAPID) ----------

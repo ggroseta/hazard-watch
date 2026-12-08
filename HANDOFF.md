@@ -1,0 +1,105 @@
+# Hazard Watch iOS app: hand-off
+
+Written at the end of a cloud session that could write and test code but could not
+run Xcode. Continue on the Mac. A Claude Code session there should read this whole
+file first, then work through "Steps" in order, building in Xcode after each one.
+
+## Where things stand
+
+| Piece | State |
+|---|---|
+| Website (GitHub Pages, branch `claude/first-version`) | Live at https://ggroseta.github.io/hazard-watch/ |
+| Alert worker (Cloudflare `hazard-watch-alerts`) | **Live, already the Plus version** (`worker/worker.js`). 16 offline tests: `npm test` |
+| iOS app (this branch, `claude/ios-app`) | Written, **never compiled**. Expect a few build errors to fix |
+| Widget (`ios/HazardWatchWidget/`) | Swift written, **not yet a target** in Xcode |
+| Firebase, RevenueCat, App Store Connect | **Not set up yet**: needs the owner's accounts |
+
+Stack: Capacitor 8.3.6 (Swift Package Manager, no CocoaPods), plain HTML/JS (no bundler),
+plugins `@capacitor/geolocation`, `@capacitor-firebase/messaging`, `@revenuecat/purchases-capacitor`.
+Web code reaches plugins through `window.Capacitor.Plugins` (see `plugin()` in `app.js`).
+
+Files that matter:
+- `index.html`, `app.js` (data views), `alerts.js` (alerts, "Your alerts", Plus paywall), `config.js` (server URL, RevenueCat key), `style.css`
+- `scripts/build-www.mjs` copies the web files into `www/`; `npm run sync` = build + `cap sync ios`
+- `ios/App/App/AppDelegate.swift` forwards APNs registration to Firebase
+- `ios/App/App/ViewController.swift` + `WidgetBridgePlugin.swift` register a local plugin, `WidgetBridge`, that hands the location to the widget through the App Group (storyboard uses `ViewController`)
+- `ios/HazardWatchWidget/*.swift`: the widget (fetches NWS alerts itself)
+- `worker/worker.js`: Cloudflare worker; `worker/SETUP.md` explains it
+- `store/listing.md`: App Store text, privacy answers, reviewer notes, subscription products
+
+Identifiers used everywhere (change all together if the owner prefers others):
+- Bundle ID `com.chuckwagonapps.hazardwatch` (capacitor.config.json, project.pbxproj)
+- App Group `group.com.chuckwagonapps.hazardwatch` (WidgetBridgePlugin.swift, HazardWatchWidget.swift)
+- Widget bundle ID `com.chuckwagonapps.hazardwatch.widget`
+- RevenueCat entitlement `plus`; products `hazardwatch.plus.monthly`, `hazardwatch.plus.yearly`
+
+## Steps
+
+### 1. Get the code and open it
+```
+git clone https://github.com/ggroseta/hazard-watch.git
+cd hazard-watch
+git checkout claude/ios-app
+npm install
+npm run sync
+npx cap open ios
+```
+
+### 2. Firebase (needed before the app will launch)
+The Firebase plugin configures Firebase at start-up and **crashes without
+`GoogleService-Info.plist`**.
+1. https://console.firebase.google.com → Add project "Hazard Watch" (Analytics off is fine).
+2. Add an iOS app with bundle ID `com.chuckwagonapps.hazardwatch`; download `GoogleService-Info.plist`.
+3. Drag it into Xcode under `App/App`, target **App** checked, "Copy items if needed".
+4. Apple developer account → Certificates, IDs & Profiles → Keys → **+** → enable Apple Push Notifications service → download the `.p8`; note Key ID and Team ID.
+5. Firebase → Project settings → Cloud Messaging → Apple app configuration → upload that `.p8` with Key ID and Team ID.
+6. Firebase → Project settings → Service accounts → **Generate new private key** (JSON).
+7. Cloudflare dashboard → Workers → `hazard-watch-alerts` → Settings → Variables and Secrets → Add → type **Secret**, name `FCM_SERVICE_ACCOUNT`, value = the whole JSON file. Deploy.
+
+### 3. Xcode signing and capabilities (target App)
+Signing & Capabilities → Team = the owner's team. Add:
+- **Push Notifications**
+- **Background Modes** → Remote notifications (Info.plist already lists it)
+- **App Groups** → `group.com.chuckwagonapps.hazardwatch`
+- **In-App Purchase**
+- Optional: **Time Sensitive Notifications** (severe alerts use that interruption level)
+
+Build and run on the owner's iPhone. Check: zip 86326 loads; "Use my location" asks permission;
+"Turn on alerts" → allow → "Send a test" arrives.
+
+### 4. Widget target
+1. File → New → Target → **Widget Extension**, name `HazardWatchWidget`. Untick Live Activity, Control and Configuration App Intent. Activate the scheme if asked.
+2. Delete the Swift files Xcode generated in the new group; add `ios/HazardWatchWidget/HazardWatchWidget.swift` and `HazardWatchWidgetBundle.swift` to the **HazardWatchWidget** target only.
+3. Widget target → General → Minimum Deployments **iOS 17.0** (uses `containerBackground` and `#Preview`).
+4. Widget target → Signing & Capabilities → **App Groups** → the same group.
+5. Run, add the widget to the home screen, check a zip in the app, and the widget should follow.
+
+### 5. App Store Connect
+1. My Apps → **+** New App: name "Hazard Watch: Weather & Rivers", bundle ID above, SKU `hazardwatch`.
+2. Monetization → Subscriptions: group "Hazard Watch Plus", two auto-renewable products (IDs and prices in `store/listing.md`).
+3. Users and Access → Integrations → **In-App Purchase** key: generate, download the `.p8` (for RevenueCat).
+
+### 6. RevenueCat
+1. https://app.revenuecat.com → new project → add App Store app (bundle ID, upload the In-App Purchase `.p8`).
+2. Products: import both subscriptions. Entitlements: create **`plus`**, attach both.
+3. Offerings: the `default` offering with packages Monthly (`$rc_monthly`) and Annual (`$rc_annual`).
+4. API keys: copy the **public** iOS key (`appl_…`) into `config.js` → `revenueCatKey`, then `npm run sync`.
+5. Copy a **secret** key (`sk_…`) into Cloudflare as Secret `REVENUECAT_SECRET`.
+6. Test with a Sandbox Apple ID (Settings → App Store → Sandbox Account on the iPhone): add a second zip → paywall → buy → second location saves.
+   For testing without buying, Cloudflare variable `PLUS_TEST_USERS` can list app user ids (the app's `localStorage.uid`).
+
+### 7. Submit
+Archive (Any iOS Device) → Distribute → App Store Connect. Fill in the listing from `store/listing.md`,
+add screenshots (three in `store/`, plus "Your alerts" and the widget from the device), App Privacy answers,
+reviewer notes, attach both subscriptions to the version, submit.
+
+## Before going public: scale the alert service
+The worker keeps every phone in one KV value (fine for hundreds). For a public launch:
+Cloudflare Workers Paid ($5/month: more CPU time per run, more KV writes), and move devices to D1
+or one KV key per device when it passes a few hundred. `MAX_SUBS` (default 500) caps sign-ups until then.
+
+## Known gaps
+- The iOS code has not been compiled: fix whatever Xcode reports.
+- `@capacitor-firebase/messaging` recommends a `symlink` SPM option that needs Capacitor CLI 8.4+; with only one Firebase plugin it shouldn't matter. If Xcode reports a duplicate package identity, upgrade `@capacitor/cli` and add the option from that plugin's README.
+- Android isn't set up (`npx cap add android` later).
+- The site's two web fixes on this branch (stale gauges hidden, compact river rows on phones) should also go to `claude/first-version`, which is what GitHub Pages serves.

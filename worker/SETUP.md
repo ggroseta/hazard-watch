@@ -60,6 +60,17 @@ Put that address in `config.js`:
 Hazard Watch from your Home Screen, check your zip code and tap
 **Turn on alerts**, then **Send a test**.
 
+## iPhone app and Plus (secrets)
+
+The iPhone app's alerts and Hazard Watch Plus need two secrets on the worker
+(Settings → Variables and Secrets → Add → type *Secret*):
+
+- `FCM_SERVICE_ACCOUNT`: the Firebase service-account JSON file, pasted whole.
+- `REVENUECAT_SECRET`: a RevenueCat secret API key (`sk_…`), used to confirm Plus purchases.
+
+Optional text variables: `PLUS_TEST_USERS` (comma-separated app user ids that get Plus
+for testing) and `MAX_SUBS` (default 500). See `HANDOFF.md` for where each comes from.
+
 ## Good to know
 
 - iPhone: alerts only work when Hazard Watch is opened from the Home Screen

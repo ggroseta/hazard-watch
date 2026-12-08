@@ -69,13 +69,14 @@ async function run(loc) {
     if (!loc.label.match(/\d{5}/)) loc.label = `Near ${p.relativeLocation.properties.city}, ${state}`;
     $("#place").innerHTML = `<h1>${esc(loc.label)}</h1><p class="sub">${county ? esc(county) + " County · " : ""}Updated ${esc(when(Date.now()))} · <a href="https://www.weather.gov/${esc(office.toLowerCase())}">NWS ${esc(office)} office</a></p>`;
     forecast(p.forecast);
+    // Tell the home screen widget (iPhone app only) which place to show.
+    if (window.Capacitor?.isNativePlatform?.()) window.HW?.plugin("WidgetBridge")?.setLocation({ lat: loc.lat, lon: loc.lon, label: loc.label, zip: loc.zip || "" })?.catch?.(() => {});
   } catch (e) {
     $("#place").innerHTML = `<h1>${esc(loc.label)}</h1><p class="err">Weather Service lookup failed (${esc(e.message)}). Other data still loading.</p>`;
   }
 
   current = loc;
-  pushMsg = "";
-  renderPush();
+  window.HWAlerts?.onLocation();
   const jobs = [alerts(loc, state), water(loc), fires(loc), quakes(loc), fema(state, county)];
   resources(state, county, loc);
   await Promise.allSettled(jobs);
@@ -133,20 +134,24 @@ async function water(loc) {
     for (const ts of d.value.timeSeries) {
       const s = ts.sourceInfo, id = s.siteCode[0].value, v = ts.values[0]?.value?.at(-1);
       if (!v || +v.value === ts.variable.noDataValue) continue;
+      if (Date.now() - new Date(v.dateTime) > 12 * 36e5) continue; // gauge stopped reporting: don't show old water
       const g = s.geoLocation.geogLocation;
       const site = sites[id] ||= { id, name: s.siteName, dist: km(loc.lat, loc.lon, g.latitude, g.longitude) };
       site[ts.variable.variableCode[0].value] = +v.value;
       site.t = v.dateTime;
     }
     const list = Object.values(sites).sort((a, b) => a.dist - b.dist).slice(0, 25);
+    const riverCol = !!window.HWAlerts?.riverButtons();
+    $("#waterT thead tr").innerHTML = `<th>Gauge</th><th class="n">Flow</th><th class="n">Height</th><th class="n">Distance</th><th>Updated</th>${riverCol ? "<th></th>" : ""}`;
     $("#water").hidden = false;
     $("#waterT").classList.add("stack");
     $("#waterT tbody").innerHTML = list.length ? list.map(s => `<tr>
       <td><a href="https://waterdata.usgs.gov/monitoring-location/${esc(s.id)}/">${esc(titleCase(s.name))}</a></td>
-      <td class="n">${s["00060"] != null ? esc(s["00060"].toLocaleString()) + " cfs" : "—"}</td>
-      <td class="n">${s["00065"] != null ? esc(s["00065"]) + " ft" : "—"}</td>
-      <td class="n">${esc(mi(s.dist))}</td><td>${esc(ago(s.t))}</td></tr>`).join("")
-      : `<tr><td colspan="5" class="empty">No active stream gauges nearby.</td></tr>`;
+      <td class="n${s["00060"] == null ? " na" : ""}">${s["00060"] != null ? esc(s["00060"].toLocaleString()) + " cfs" : "—"}</td>
+      <td class="n${s["00065"] == null ? " na" : ""}">${s["00065"] != null ? esc(s["00065"]) + " ft" : "—"}</td>
+      <td class="n">${esc(mi(s.dist))}</td><td>${esc(ago(s.t))}</td>
+      ${riverCol ? `<td><button type="button" class="rv" data-river="${esc(s.id)}" data-name="${esc(titleCase(s.name))}" data-ft="${esc(s["00065"] ?? "")}" data-cfs="${esc(s["00060"] ?? "")}">Alert</button></td>` : ""}</tr>`).join("")
+      : `<tr><td colspan="6" class="empty">No active stream gauges nearby.</td></tr>`;
     setTile("rivers", list.length ? "ok" : "load", list.length, list.length ? "Reporting nearby" : "None nearby");
   } catch (e) {
     $("#water").hidden = false;
@@ -239,99 +244,16 @@ function resources(state, county, loc) {
   $("#resList").innerHTML = cols.join("");
 }
 
-// ---- push alerts ----
-const SERVER = (window.HW_CONFIG?.pushServer || "").replace(/\/$/, "");
-const LEVELS = { warnings: "Warnings only", watches: "Warnings and watches", all: "Everything, including advisories" };
-const pushInfo = () => { try { return JSON.parse(store.get("push") || "null"); } catch { return null; } };
-// Inside the iPhone app (Capacitor) notifications go through Firebase; in a browser, through Web Push.
+// ---- shared with alerts.js ----
+// Inside the iPhone app (Capacitor) some features use native plugins.
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 const plugin = name => window.Capacitor?.Plugins?.[name] || window.Capacitor?.registerPlugin?.(name);
 const SITE = window.HW_CONFIG?.siteUrl || location.origin + location.pathname;
-const canPush = () => NATIVE || ("serviceWorker" in navigator && "PushManager" in window && "Notification" in window);
-const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-const api = async (path, body) => {
-  const r = await fetch(SERVER + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `alert server answered ${r.status}`);
-  return d;
+window.HW = {
+  $, esc, store, NATIVE, plugin, SITE,
+  get current() { return current; },
+  gotoZip(zip) { $("#zip").value = zip; $("#f").requestSubmit(); },
 };
-const b64uBytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
-let pushMsg = "";
-
-function renderPush() {
-  const box = $("#push");
-  if (!SERVER || !current) { box.hidden = true; return; }
-  box.hidden = false;
-  const info = pushInfo();
-  const msg = pushMsg ? `<small>${esc(pushMsg)}</small>` : "";
-  if (!canPush()) {
-    box.innerHTML = isIOS && !standalone
-      ? `<p>To get warning alerts on iPhone, open Hazard Watch from its Home Screen icon (Share → Add to Home Screen first if you haven't).</p>`
-      : `<p>This browser can't receive alerts. Try Chrome, Edge, Firefox or Safari.</p>`;
-    return;
-  }
-  if (info) {
-    const other = info.label !== current.label;
-    box.innerHTML = `<p><b>Alerts on</b> for ${esc(info.label)} · ${esc(LEVELS[info.level])}</p>
-      <div class="row"><button type="button" id="pTest" class="ghost">Send a test</button>
-      ${other ? `<button type="button" id="pMove">Switch alerts to ${esc(current.label)}</button>` : ""}
-      <button type="button" id="pOff" class="ghost">Turn off</button></div>${msg}`;
-  } else {
-    box.innerHTML = `<p>Get a notification when a new warning is issued for ${esc(current.label)}.</p>
-      <div class="row"><select id="pLevel" aria-label="Which alerts">${Object.entries(LEVELS).map(([k, v]) => `<option value="${k}" ${k === "watches" ? "selected" : ""}>${v}</option>`).join("")}</select>
-      <button type="button" id="pOn">Turn on alerts</button></div>${msg}`;
-  }
-}
-
-async function turnOnNative(level) {
-  const FM = plugin("FirebaseMessaging");
-  const perm = await FM.requestPermissions();
-  if (perm.receive !== "granted") throw new Error("Notifications are off for Hazard Watch. Turn them on in Settings → Notifications → Hazard Watch, then try again.");
-  const { token } = await FM.getToken();
-  const url = SITE + (current.zip ? "#" + current.zip : "");
-  await api("/subscribe", { fcmToken: token, lat: current.lat, lon: current.lon, label: current.label, level, url });
-  store.set("push", JSON.stringify({ label: current.label, level, endpoint: "fcm:" + token }));
-}
-async function turnOn(level) {
-  if (NATIVE) return turnOnNative(level);
-  // Ask first: Safari only allows the permission prompt straight from the tap.
-  const perm = await Notification.requestPermission();
-  if (perm !== "granted") throw new Error("Notifications are blocked. Allow them for this app in your phone's settings, then try again.");
-  const reg = await navigator.serviceWorker.register("sw.js");
-  await navigator.serviceWorker.ready;
-  const { publicKey } = await api("/vapid");
-  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(publicKey) });
-  const url = location.origin + location.pathname + (current.zip ? "#" + current.zip : "");
-  await api("/subscribe", { subscription: sub.toJSON(), lat: current.lat, lon: current.lon, label: current.label, level, url });
-  store.set("push", JSON.stringify({ label: current.label, level, endpoint: sub.endpoint }));
-}
-async function turnOff() {
-  const info = pushInfo();
-  if (NATIVE) {
-    await api("/unsubscribe", { endpoint: info?.endpoint }).catch(() => {});
-    await plugin("FirebaseMessaging").deleteToken().catch(() => {});
-    try { localStorage.removeItem("push"); } catch {}
-    return;
-  }
-  const reg = await navigator.serviceWorker.getRegistration();
-  const sub = await reg?.pushManager.getSubscription();
-  await api("/unsubscribe", { endpoint: sub?.endpoint || info?.endpoint }).catch(() => {});
-  await sub?.unsubscribe().catch(() => {});
-  try { localStorage.removeItem("push"); } catch {}
-}
-$("#push").addEventListener("click", async e => {
-  const b = e.target.closest("button"); if (!b) return;
-  const label = b.textContent;
-  b.disabled = true; b.textContent = "Working…";
-  try {
-    if (b.id === "pOn") { await turnOn($("#pLevel").value); pushMsg = "Done. Tap “Send a test” to check it works."; }
-    else if (b.id === "pMove") { await turnOn(pushInfo().level); pushMsg = "Alerts moved."; }
-    else if (b.id === "pOff") { await turnOff(); pushMsg = "Alerts turned off."; }
-    else if (b.id === "pTest") { await api("/test", { endpoint: pushInfo().endpoint }); pushMsg = "Test sent. It should arrive within a few seconds."; }
-  } catch (err) { pushMsg = err.message; b.disabled = false; b.textContent = label; }
-  renderPush();
-});
 
 // ---- wiring ----
 $("#f").addEventListener("submit", async e => {
