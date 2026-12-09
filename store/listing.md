@@ -65,10 +65,11 @@ Privacy policy: https://ggroseta.github.io/hazard-watch/privacy.html
 4+ (no objectionable content). Answer "No" to all content questions.
 
 ## App Privacy ("nutrition label")
-Data linked to you: none. Data not linked to you:
-- Location → Coarse Location → App Functionality (the location you check or set alerts for)
-- Identifiers → Device ID → App Functionality (the notification token, to deliver alerts)
-- Purchases → Purchase History → App Functionality (the App Store subscription id, so the alert server can confirm Plus with Apple)
+Entered in App Store Connect 2026-12-09. All three are linked to the user (the alert server keeps
+them with the phone's notification token), used for App Functionality only, no tracking:
+- Location → Precise Location ("Use my location" coordinates are sent at 4 decimals, about 11 m)
+- Identifiers → Device ID (the notification token, to deliver alerts)
+- Purchases → Purchase History (the App Store subscription id, so the alert server can confirm Plus with Apple)
 Tracking: No.
 
 ## Subscriptions (App Store Connect → Monetization → Subscriptions)
@@ -84,5 +85,6 @@ Plus (sandbox): after turning on alerts, tap "＋ Add a location" (or "See Plus"
 The home screen widget shows active warnings for the last location checked.
 
 ## Screenshots
-store/screenshot-1-board.png, -2-rivers.png, -3-who-to-call.png are 1290×2796 (6.9" iPhone).
-Add one of "Your alerts" and one of the widget from a real device before submitting.
+iPhone (6.3", 1206×2622): store/screenshot-1-board.png, -2-who-to-call, -3-rivers, -4-forecast.
+iPad (13", 2064×2752): store/ipad-1-board.png, -2-who-to-call, -3-rivers. Subscription review shot: store/review-plus-paywall.png.
+All rendered from the web build with phone emulation and sample saved places (2026-12-09).
