@@ -10,9 +10,10 @@ file first, then work through "Steps" in order, building in Xcode after each one
 |---|---|
 | Website (GitHub Pages, branch `claude/first-version`) | Live at https://ggroseta.github.io/hazard-watch/ |
 | Alert worker (Cloudflare `hazard-watch-alerts`) | **Live, already the Plus version** (`worker/worker.js`). 16 offline tests: `npm test` |
-| iOS app (this branch, `claude/ios-app`) | Written, **never compiled**. Expect a few build errors to fix |
+| iOS app (this branch, `claude/ios-app`) | **Builds and runs on the owner's iPhone** (2026-12-09). Steps 1–3 done; a test push alert arrives |
 | Widget (`ios/HazardWatchWidget/`) | Swift written, **not yet a target** in Xcode |
-| Firebase, RevenueCat, App Store Connect | **Not set up yet**: needs the owner's accounts |
+| Firebase | **Done**: project `hazard-watch-e9bac` (owner's personal Google account), APNs key uploaded, `FCM_SERVICE_ACCOUNT` set in Cloudflare |
+| RevenueCat, App Store Connect | **Not set up yet**: needs the owner's accounts |
 
 Stack: Capacitor 8.3.6 (Swift Package Manager, no CocoaPods), plain HTML/JS (no bundler),
 plugins `@capacitor/geolocation`, `@capacitor-firebase/messaging`, `@revenuecat/purchases-capacitor`.
@@ -99,7 +100,7 @@ Cloudflare Workers Paid ($5/month: more CPU time per run, more KV writes), and m
 or one KV key per device when it passes a few hundred. `MAX_SUBS` (default 500) caps sign-ups until then.
 
 ## Known gaps
-- The iOS code has not been compiled: fix whatever Xcode reports.
+- iOS now refuses to launch apps without the UIScene life cycle, so `SceneDelegate.swift` plus a `UIApplicationSceneManifest` in Info.plist were added (the Capacitor template lacks them).
 - `@capacitor-firebase/messaging` recommends a `symlink` SPM option that needs Capacitor CLI 8.4+; with only one Firebase plugin it shouldn't matter. If Xcode reports a duplicate package identity, upgrade `@capacitor/cli` and add the option from that plugin's README.
 - Android isn't set up (`npx cap add android` later).
 - The site's two web fixes on this branch (stale gauges hidden, compact river rows on phones) should also go to `claude/first-version`, which is what GitHub Pages serves.
