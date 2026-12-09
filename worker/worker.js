@@ -8,8 +8,10 @@
 //
 // One file, no packages. Needs a KV namespace bound as SUBS and a cron of "* * * * *".
 // Secrets: FCM_SERVICE_ACCOUNT (Firebase service-account JSON, for the iPhone app),
-//          REVENUECAT_SECRET (RevenueCat secret API key, to confirm Plus purchases).
-// Variables: CONTACT (https: or mailto: URL), MAX_SUBS (default 500),
+//          APPSTORE_PRIVATE_KEY (App Store Connect In-App Purchase key, the whole .p8 file,
+//          to ask Apple whether a Plus subscription is active).
+// Variables: APPSTORE_KEY_ID and APPSTORE_ISSUER_ID (shown next to that key in App Store
+//            Connect), CONTACT (https: or mailto: URL), MAX_SUBS (default 500),
 //            PLUS_TEST_USERS (comma-separated app user ids given Plus without paying).
 // The Web Push (VAPID) key pair is generated on first use and kept in KV.
 
@@ -18,6 +20,9 @@ const USGS = "https://waterservices.usgs.gov/nwis/iv/";
 const FIRES = "https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0/query";
 const FREE = { places: 1, rivers: 0 }, PLUS = { places: 5, rivers: 10 };
 const RADII = [10, 25, 50];
+const BUNDLE_ID = "com.chuckwagonapps.hazardwatch";
+const PLUS_PRODUCTS = ["hazardwatch.plus.monthly", "hazardwatch.plus.yearly"];
+const PLUS_DEVICES = 10; // devices one subscription can turn Plus on for (a family's phones)
 const STALE_MS = 6 * 3600e3; // ignore gauge readings older than this
 
 export default {
@@ -154,12 +159,16 @@ async function saveDevice(env, b) {
   const subs = await loadSubs(env);
   const old = subs.find(s => s.endpoint === base.endpoint);
   const userId = shortId(b.userId) || old?.userId;
-  const d = { ...base, userId, created: old?.created || new Date().toISOString(), plusUntil: old?.plusUntil, plusChecked: old?.plusChecked, places, rivers, fire };
+  // The App Store transaction id of this phone's Plus purchase (StoreKit), if any.
+  const plusTx = /^\d{1,20}$/.test(String(b.plusTx || "")) ? String(b.plusTx) : old?.plusTx;
+  const d = { ...base, userId, plusTx, created: old?.created || new Date().toISOString(), plusUntil: old?.plusUntil, plusChecked: old?.plusChecked, places, rivers, fire };
 
   const wantsPlus = places.length > FREE.places || rivers.length > FREE.rivers || !!fire;
   if (wantsPlus) {
     await refreshPlus(env, d, true);
     if (!hasPlus(d)) return [{ error: "Hazard Watch Plus is needed for more than one location, river alerts and fire alerts.", plusRequired: true }, 402];
+    const sharing = new Set(subs.filter(s => s.endpoint !== d.endpoint && d.plusTx && s.plusTx === d.plusTx && hasPlus(s)).map(s => s.userId || s.endpoint));
+    if (sharing.size >= PLUS_DEVICES) return [{ error: `This Plus subscription is already on ${PLUS_DEVICES} devices. Turn alerts off on one you no longer use.` }, 403];
   }
   if (places.length > PLUS.places || rivers.length > PLUS.rivers) return [{ error: `Up to ${PLUS.places} locations and ${PLUS.rivers} river alerts.` }, 400];
   if (!old && subs.length >= (+env.MAX_SUBS || 500)) return [{ error: "Alert list is full" }, 429];
@@ -186,23 +195,62 @@ async function saveDevice(env, b) {
   return [{ ok: true, ...publicView(d) }, 200];
 }
 
-// ---------- Plus (RevenueCat) ----------
+// ---------- Plus (App Store, StoreKit) ----------
 
+// Sets d.plusUntil from Apple's own record of the subscription. Only marks the check
+// fresh (plusChecked) on a real answer, so an outage never ends anyone's Plus.
 async function refreshPlus(env, d, force) {
-  if (!d.userId) return;
   if (!force && d.plusChecked && Date.now() - d.plusChecked < 6 * 3600e3) return;
-  d.plusChecked = Date.now();
   const testers = String(env.PLUS_TEST_USERS || "").split(",").map(s => s.trim()).filter(Boolean);
-  if (testers.includes(d.userId)) { d.plusUntil = Date.now() + 30 * 864e5; return; }
-  if (!env.REVENUECAT_SECRET) return;
-  const r = await fetch(`${env.REVENUECAT_BASE || "https://api.revenuecat.com"}/v1/subscribers/${encodeURIComponent(d.userId)}`, {
-    headers: { Authorization: `Bearer ${env.REVENUECAT_SECRET}`, Accept: "application/json" },
-  });
-  if (!r.ok) return; // keep whatever we knew; try again later
-  const e = (await r.json())?.subscriber?.entitlements?.plus;
-  if (!e) { d.plusUntil = 0; return; }
-  // A lifetime purchase has no expiry date.
-  d.plusUntil = e.expires_date ? Date.parse(e.expires_date) : Date.now() + 3650 * 864e5;
+  if (d.userId && testers.includes(d.userId)) { d.plusChecked = Date.now(); d.plusUntil = Date.now() + 30 * 864e5; return; }
+  if (!d.plusTx) { d.plusChecked = Date.now(); d.plusUntil = 0; return; }
+  if (!env.APPSTORE_PRIVATE_KEY) return;
+  const until = await appStorePlusUntil(env, d.plusTx).catch(() => null);
+  if (until == null) return; // couldn't reach Apple; keep whatever we knew
+  d.plusChecked = Date.now();
+  d.plusUntil = until;
+}
+
+const APPSTORE = ["https://api.storekit.itunes.apple.com", "https://api.storekit-sandbox.itunes.apple.com"];
+const jwsPayload = jws => { try { return JSON.parse(new TextDecoder().decode(unb64u(String(jws).split(".")[1]))); } catch { return {}; } };
+
+// App Store Server API: "Get All Subscription Statuses" for any transaction id of the
+// purchase. Production first; a purchase made in TestFlight, Xcode or App Review lives in
+// the sandbox, so a 404 there is tried again in the sandbox. Returns a time in ms (0 = no
+// Plus) or null when Apple couldn't be asked. The answer comes straight from Apple over
+// HTTPS, so the signed transaction inside is only decoded, not re-verified.
+async function appStorePlusUntil(env, txId) {
+  const token = await appStoreToken(env);
+  const bases = env.APPSTORE_BASE ? [env.APPSTORE_BASE] : APPSTORE;
+  for (const base of bases) {
+    const r = await fetch(`${base}/inApps/v1/subscriptions/${encodeURIComponent(txId)}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (r.status === 404) continue;
+    if (!r.ok) return null;
+    let until = 0;
+    for (const group of (await r.json()).data || []) for (const t of group.lastTransactions || []) {
+      if (t.status !== 1 && t.status !== 4) continue; // 1 active, 4 billing grace period
+      const tx = jwsPayload(t.signedTransactionInfo);
+      if (tx.bundleId !== BUNDLE_ID || !PLUS_PRODUCTS.includes(tx.productId) || tx.revocationDate) continue;
+      let end = +tx.expiresDate || 0;
+      if (t.status === 4) end = Math.max(end, +jwsPayload(t.signedRenewalInfo).gracePeriodExpiresDate || 0);
+      until = Math.max(until, end);
+    }
+    return until;
+  }
+  return 0; // Apple has never heard of this transaction
+}
+
+let appStoreJwt = null; // { token, exp }
+async function appStoreToken(env) {
+  if (appStoreJwt && appStoreJwt.exp > Date.now() + 60e3) return appStoreJwt.token;
+  const der = unb64u(env.APPSTORE_PRIVATE_KEY.replace(/-----[^-]+-----|\s/g, "").replace(/\+/g, "-").replace(/\//g, "_"));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64u(enc.encode(JSON.stringify({ alg: "ES256", kid: env.APPSTORE_KEY_ID, typ: "JWT" })));
+  const claims = b64u(enc.encode(JSON.stringify({ iss: env.APPSTORE_ISSUER_ID, iat: now, exp: now + 1800, aud: "appstoreconnect-v1", bid: BUNDLE_ID })));
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(`${head}.${claims}`));
+  appStoreJwt = { token: `${head}.${claims}.${b64u(sig)}`, exp: (now + 1800) * 1000 };
+  return appStoreJwt.token;
 }
 
 // When Plus lapses, fall back to the free tier and say so once.

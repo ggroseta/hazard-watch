@@ -14,7 +14,6 @@
     "@capacitor/core": "8.3.6",
     "@capacitor/geolocation": "8.2.5",
     "@capacitor/ios": "8.3.6",
-    "@revenuecat/purchases-capacitor": "14.1.2",
     "firebase": "12.19.0"
   },
   "devDependencies": {

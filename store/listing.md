@@ -64,7 +64,7 @@ Privacy policy: https://ggroseta.github.io/hazard-watch/privacy.html
 Data linked to you: none. Data not linked to you:
 - Location → Coarse Location → App Functionality (the location you check or set alerts for)
 - Identifiers → Device ID → App Functionality (the notification token, to deliver alerts)
-- Purchases → Purchase History → App Functionality (RevenueCat, to unlock Plus)
+- Purchases → Purchase History → App Functionality (the App Store subscription id, so the alert server can confirm Plus with Apple)
 Tracking: No.
 
 ## Subscriptions (App Store Connect → Monetization → Subscriptions)

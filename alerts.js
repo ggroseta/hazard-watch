@@ -5,22 +5,24 @@
 const H = window.HW;
 const { $, esc, store, NATIVE, plugin, SITE } = H;
 const SERVER = (window.HW_CONFIG?.pushServer || "").replace(/\/$/, "");
-const RC_KEY = window.HW_CONFIG?.revenueCatKey || "";
-const SELLS_PLUS = NATIVE && !!RC_KEY; // Plus is sold through the App Store, so only in the app
+const SELLS_PLUS = NATIVE && !!window.HW_CONFIG?.sellsPlus; // Plus is sold through the App Store, so only in the app
 const LEVELS = { warnings: "Warnings only", watches: "Warnings and watches", all: "Everything, including advisories" };
 const RADII = [10, 25, 50];
 const MAX = { free: 1, plus: 5 };
 const read = k => { try { return JSON.parse(store.get(k) || "null"); } catch { return null; } };
 const save = (k, v) => { try { v == null ? localStorage.removeItem(k) : store.set(k, JSON.stringify(v)); } catch {} };
 
-// A random id for this install: RevenueCat files purchases under it, and the alert
-// server asks RevenueCat about it before turning Plus features on.
+// A random id for this install. The alert server knows a phone by it (and testers listed
+// in PLUS_TEST_USERS get Plus by it).
 let uid = store.get("uid");
 if (!uid) { uid = (crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/[^\w-]/g, ""); store.set("uid", uid); }
 
 let creds = read("pushCreds");  // { fcmToken } in the app, { subscription } in a browser
 let prefs = read("prefs");      // { places, rivers, fire } as the server last confirmed them
 let plus = false, msg = "", pending = null;
+// App Store transaction id of this Apple ID's Plus subscription. The alert server asks
+// Apple's App Store Server API about it before turning Plus features on.
+let plusTx = store.get("plusTx") || "";
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
@@ -57,7 +59,7 @@ async function getCreds() {
 // Send the whole alert list; the server checks Plus and answers with what it saved.
 async function push(next) {
   try {
-    const d = await api("/device", { ...creds, userId: uid, ...next });
+    const d = await api("/device", { ...creds, userId: uid, plusTx, ...next });
     prefs = { places: d.places, rivers: d.rivers, fire: d.fire };
     plus = d.plus || plus;
     save("prefs", prefs); save("pushCreds", creds);
@@ -154,14 +156,15 @@ function riverSheet(g) {
   };
 }
 
-// ---------- Plus: RevenueCat ----------
-const RC = () => plugin("Purchases");
+// ---------- Plus: App Store (StoreKit, see PlusStorePlugin.swift) ----------
+const PS = () => plugin("PlusStore");
+function setPlus(a) {
+  plus = !!a?.active;
+  if (a?.transactionId && a.transactionId !== plusTx) { plusTx = a.transactionId; store.set("plusTx", plusTx); }
+}
 async function refreshPlus() {
   if (!SELLS_PLUS) return;
-  try {
-    const { customerInfo } = await RC().getCustomerInfo();
-    plus = !!customerInfo?.entitlements?.active?.plus;
-  } catch {}
+  try { setPlus(await PS().current()); } catch {}
 }
 async function openPaywall(why) {
   sheet(`<h2>Hazard Watch Plus</h2>${why ? `<p>${esc(why)}</p>` : ""}
@@ -174,28 +177,35 @@ async function openPaywall(why) {
     <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/">Terms of Use</a> · <a href="${esc(SITE)}privacy.html">Privacy Policy</a></p>`);
   $("#restore").onclick = () => buy(null);
   try {
-    const pk = (await RC().getOfferings())?.current?.availablePackages || [];
-    $("#pkgs").innerHTML = pk.length ? pk.map((p, i) => `<button type="button" class="pkg" data-i="${i}"><b>${esc(p.product.title || p.identifier)}</b><span>${esc(p.product.priceString)}${p.packageType === "ANNUAL" ? " a year" : p.packageType === "MONTHLY" ? " a month" : ""}</span></button>`).join("")
+    const pk = (await PS().products())?.products || [];
+    $("#pkgs").innerHTML = pk.length ? pk.map(p => `<button type="button" class="pkg" data-id="${esc(p.id)}"><b>${esc(p.title || p.id)}</b><span>${esc(p.price)}${p.period ? " a " + esc(p.period) : ""}</span></button>`).join("")
       : `<p class="note">Plus isn't available to buy right now. Please try again later.</p>`;
-    $("#pkgs").onclick = e => { const b = e.target.closest(".pkg"); if (b) buy(pk[+b.dataset.i]); };
+    $("#pkgs").onclick = e => { const b = e.target.closest(".pkg"); if (b) buy(b.dataset.id); };
   } catch (e) { $("#pkgs").innerHTML = `<p class="note">Couldn't load prices: ${esc(e.message || e)}</p>`; }
 }
-async function buy(pkg) {
+async function buy(id) {
   const note = t => { const n = $("#pkgs"); if (n) n.insertAdjacentHTML("beforeend", `<p class="note">${esc(t)}</p>`); };
   try {
-    const r = pkg ? await RC().purchasePackage({ aPackage: pkg }) : await RC().restorePurchases();
-    plus = !!r?.customerInfo?.entitlements?.active?.plus;
-    if (!plus) return note(pkg ? "The purchase didn't go through." : "No Plus subscription found for this Apple ID.");
+    if (id) {
+      const r = await PS().purchase({ id });
+      if (r.status === "cancelled") return; // closed Apple's purchase sheet
+      if (r.status === "pending") return note("Waiting for approval. Plus turns on as soon as the purchase is approved.");
+      setPlus({ active: true, transactionId: r.transactionId });
+    } else {
+      const r = await PS().restore();
+      if (r.cancelled) return;
+      setPlus(r);
+      if (!plus) return note("No Plus subscription found for this Apple ID.");
+    }
     closeSheet();
     msg = "Plus is on. Thank you!";
-    // The alert server checks with RevenueCat itself; give it a moment if it hasn't heard yet.
+    // The alert server confirms with Apple itself; try again briefly if Apple is slow to answer.
     if (pending && creds) for (let i = 0; i < 3; i++) {
-      try { await api("/device", { ...creds, userId: uid, ...pending }).then(d => { prefs = { places: d.places, rivers: d.rivers, fire: d.fire }; save("prefs", prefs); }); pending = null; break; }
+      try { await api("/device", { ...creds, userId: uid, plusTx, ...pending }).then(d => { prefs = { places: d.places, rivers: d.rivers, fire: d.fire }; save("prefs", prefs); }); pending = null; break; }
       catch (e) { if (!e.plusRequired || i === 2) { msg = e.message; break; } await new Promise(res => setTimeout(res, 2500)); }
     }
     render();
   } catch (e) {
-    if (e?.code === "1" || e?.userCancelled) return; // closed Apple's purchase sheet
     note(e?.message || String(e));
   }
 }
@@ -269,7 +279,8 @@ window.HWAlerts = {
 };
 (async () => {
   if (SELLS_PLUS) {
-    try { await RC().configure({ apiKey: RC_KEY, appUserID: uid }); } catch {}
+    // Renewals, refunds and Ask to Buy approvals can arrive while the app is open.
+    try { PS().addListener("plusChanged", a => { setPlus(a); render(); }); } catch {}
     await refreshPlus();
   }
   // Pages saved before "Your alerts" existed kept only { label, level, endpoint }.

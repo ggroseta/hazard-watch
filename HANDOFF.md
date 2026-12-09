@@ -13,14 +13,15 @@ file first, then work through "Steps" in order, building in Xcode after each one
 | iOS app (this branch, `claude/ios-app`) | **Builds and runs on the owner's iPhone** (2026-12-09). Steps 1–3 done; a test push alert arrives |
 | Widget (`ios/HazardWatchWidget/`) | **Done**: `HazardWatchWidget` target (iOS 17+, App Group) is embedded in the app and works on the owner's iPhone (2026-12-09) |
 | Firebase | **Done**: project `hazard-watch-e9bac` (owner's personal Google account), APNs key uploaded, `FCM_SERVICE_ACCOUNT` set in Cloudflare |
-| RevenueCat, App Store Connect | **Not set up yet**: needs the owner's accounts |
+| App Store Connect | **Not set up yet**: needs the owner's account |
+| Plus purchases | **StoreKit 2 directly** (RevenueCat removed 2026-12-09): `PlusStorePlugin.swift` in the app; the worker checks Apple's App Store Server API. Not yet tested with a real purchase |
 
 Stack: Capacitor 8.3.6 (Swift Package Manager, no CocoaPods), plain HTML/JS (no bundler),
-plugins `@capacitor/geolocation`, `@capacitor-firebase/messaging`, `@revenuecat/purchases-capacitor`.
+plugins `@capacitor/geolocation`, `@capacitor-firebase/messaging`, plus two local Swift plugins (`WidgetBridge`, `PlusStore`).
 Web code reaches plugins through `window.Capacitor.Plugins` (see `plugin()` in `app.js`).
 
 Files that matter:
-- `index.html`, `app.js` (data views), `alerts.js` (alerts, "Your alerts", Plus paywall), `config.js` (server URL, RevenueCat key), `style.css`
+- `index.html`, `app.js` (data views), `alerts.js` (alerts, "Your alerts", Plus paywall), `config.js` (server URL, `sellsPlus`), `style.css`
 - `scripts/build-www.mjs` copies the web files into `www/`; `npm run sync` = build + `cap sync ios`
 - `ios/App/App/AppDelegate.swift` forwards APNs registration to Firebase
 - `ios/App/App/ViewController.swift` + `WidgetBridgePlugin.swift` register a local plugin, `WidgetBridge`, that hands the location to the widget through the App Group (storyboard uses `ViewController`)
@@ -32,7 +33,7 @@ Identifiers used everywhere (change all together if the owner prefers others):
 - Bundle ID `com.chuckwagonapps.hazardwatch` (capacitor.config.json, project.pbxproj)
 - App Group `group.com.chuckwagonapps.hazardwatch` (WidgetBridgePlugin.swift, HazardWatchWidget.swift)
 - Widget bundle ID `com.chuckwagonapps.hazardwatch.widget`
-- RevenueCat entitlement `plus`; products `hazardwatch.plus.monthly`, `hazardwatch.plus.yearly`
+- Subscription products `hazardwatch.plus.monthly`, `hazardwatch.plus.yearly` (listed in `PlusStorePlugin.swift` and `worker/worker.js`)
 
 ## Steps
 
@@ -78,15 +79,13 @@ Build and run on the owner's iPhone. Check: zip 86326 loads; "Use my location" a
 ### 5. App Store Connect
 1. My Apps → **+** New App: name "Hazard Watch: Weather & Rivers", bundle ID above, SKU `hazardwatch`.
 2. Monetization → Subscriptions: group "Hazard Watch Plus", two auto-renewable products (IDs and prices in `store/listing.md`).
-3. Users and Access → Integrations → **In-App Purchase** key: generate, download the `.p8` (for RevenueCat).
+3. Users and Access → Integrations → **In-App Purchase** key: generate, download the `.p8`, note its Key ID and the Issuer ID.
 
-### 6. RevenueCat
-1. https://app.revenuecat.com → new project → add App Store app (bundle ID, upload the In-App Purchase `.p8`).
-2. Products: import both subscriptions. Entitlements: create **`plus`**, attach both.
-3. Offerings: the `default` offering with packages Monthly (`$rc_monthly`) and Annual (`$rc_annual`).
-4. API keys: copy the **public** iOS key (`appl_…`) into `config.js` → `revenueCatKey`, then `npm run sync`.
-5. Copy a **secret** key (`sk_…`) into Cloudflare as Secret `REVENUECAT_SECRET`.
-6. Test with a Sandbox Apple ID (Settings → App Store → Sandbox Account on the iPhone): add a second zip → paywall → buy → second location saves.
+### 6. Connect the alert service to Apple (Plus)
+1. Cloudflare → `hazard-watch-alerts` → Settings → Variables and Secrets: Secret `APPSTORE_PRIVATE_KEY` = the whole In-App Purchase `.p8`;
+   Text `APPSTORE_KEY_ID` and `APPSTORE_ISSUER_ID` from App Store Connect. Deploy.
+2. Paste the current `worker/worker.js` into the worker's code editor and deploy (it now checks Plus with Apple instead of RevenueCat).
+3. Test with a Sandbox Apple ID (Settings → App Store → Sandbox Account on the iPhone): add a second zip → paywall → buy → second location saves.
    For testing without buying, Cloudflare variable `PLUS_TEST_USERS` can list app user ids (the app's `localStorage.uid`).
 
 ### 7. Submit

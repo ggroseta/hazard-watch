@@ -182,7 +182,10 @@ await tick();
 assert.equal((await call("/health")).body.subscribers, 0, "deleted app removed");
 
 // ---------- Plus: more places, rivers, fires ----------
-let gauges = { "09504420:00065": 1.5 }, fireList = [], rcEntitled = false, rcCalls = 0;
+let gauges = { "09504420:00065": 1.5 }, fireList = [], asEntitled = false, asSandbox = false, asCalls = 0;
+// A stand-in for the App Store Connect In-App Purchase key (.p8).
+const asKey = await subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+const asPem = "-----BEGIN PRIVATE KEY-----\n" + Buffer.from(await subtle.exportKey("pkcs8", asKey.privateKey)).toString("base64").match(/.{1,64}/g).join("\n") + "\n-----END PRIVATE KEY-----\n";
 const plusFetch = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
@@ -198,16 +201,22 @@ globalThis.fetch = async (url, init = {}) => {
   if (url.startsWith("https://services3.arcgis.com/")) {
     return new Response(JSON.stringify({ features: fireList }), { status: 200 });
   }
-  if (url.startsWith("https://api.revenuecat.com/v1/subscribers/")) {
-    rcCalls++;
-    assert.equal(init.headers.Authorization, "Bearer sk_test");
-    assert.ok(url.endsWith("/user-123"));
-    const ent = rcEntitled ? { plus: { expires_date: new Date(Date.now() + 864e5).toISOString() } } : {};
-    return new Response(JSON.stringify({ subscriber: { entitlements: ent } }), { status: 200 });
+  if (url.startsWith("https://api.storekit")) {
+    asCalls++;
+    const [h, c, sg] = init.headers.Authorization.replace(/^Bearer /, "").split(".");
+    assert.ok(await subtle.verify({ name: "ECDSA", hash: "SHA-256" }, asKey.publicKey, unb64u(sg), Buffer.from(`${h}.${c}`)), "App Store JWT signature");
+    const cl = JSON.parse(Buffer.from(c, "base64url"));
+    assert.equal(JSON.parse(Buffer.from(h, "base64url")).kid, "KEY123");
+    assert.equal(cl.iss, "issuer-1"); assert.equal(cl.aud, "appstoreconnect-v1"); assert.equal(cl.bid, "com.chuckwagonapps.hazardwatch");
+    if (url.startsWith("https://api.storekit-sandbox.") !== asSandbox) return new Response('{"errorCode":4040010}', { status: 404 });
+    assert.ok(url.endsWith("/inApps/v1/subscriptions/2000000123"), url);
+    const jws = o => `e30.${b64u(Buffer.from(JSON.stringify(o)))}.c2ln`;
+    const tx = { bundleId: "com.chuckwagonapps.hazardwatch", productId: "hazardwatch.plus.monthly", expiresDate: Date.now() + 864e5 };
+    return new Response(JSON.stringify({ data: [{ subscriptionGroupIdentifier: "1", lastTransactions: [{ status: asEntitled ? 1 : 2, originalTransactionId: "2000000123", signedTransactionInfo: jws(tx) }] }] }), { status: 200 });
   }
   return plusFetch(url, init);
 };
-env.REVENUECAT_SECRET = "sk_test";
+env.APPSTORE_PRIVATE_KEY = asPem; env.APPSTORE_KEY_ID = "KEY123"; env.APPSTORE_ISSUER_ID = "issuer-1";
 pushStatus = 201;
 received.length = 0;
 const titles = () => received.map(r => r.msg.title);
@@ -216,20 +225,34 @@ const cw = place("86326", 34.74, -112.03, "Cottonwood, AZ 86326"), sed = place("
 active = [];
 
 // 9. without Plus: one place is fine, a second place, a river or fire alerts are refused
-assert.equal((await call("/device", { subscription, userId: "user-123", places: [cw] })).status, 200);
-let r9 = await call("/device", { subscription, userId: "user-123", places: [cw, sed] });
+assert.equal((await call("/device", { subscription, userId: "user-123", plusTx: "2000000123", places: [cw] })).status, 200);
+let r9 = await call("/device", { subscription, userId: "user-123", plusTx: "2000000123", places: [cw, sed] });
 assert.equal(r9.status, 402); assert.equal(r9.body.plusRequired, true);
-assert.equal((await call("/device", { subscription, userId: "user-123", places: [cw], fire: { radiusMi: 25 } })).status, 402);
+assert.equal((await call("/device", { subscription, userId: "user-123", plusTx: "2000000123", places: [cw], fire: { radiusMi: 25 } })).status, 402);
 
-// 10. with Plus (confirmed by RevenueCat): two places, a river and fire alerts
-rcEntitled = true;
+// 10. with Plus (confirmed by Apple's App Store Server API): two places, a river and fire alerts
+asEntitled = true;
 fireList = [{ attributes: { UniqueFireIdentifier: "2026-AZ-OLD", IncidentName: "Old", IncidentSize: 40 }, geometry: { x: -112.1, y: 34.8 } }];
 const oak = { id: "oak", site: "09504420", param: "00065", above: 3, name: "Oak Creek near Sedona", url: "https://x.github.io/hazard-watch/#86336" };
-let r10 = await call("/device", { subscription, userId: "user-123", places: [cw, sed], rivers: [oak], fire: { radiusMi: 25 } });
+let r10 = await call("/device", { subscription, userId: "user-123", plusTx: "2000000123", places: [cw, sed], rivers: [oak], fire: { radiusMi: 25 } });
 assert.equal(r10.status, 200, JSON.stringify(r10.body));
 assert.equal(r10.body.plus, true); assert.equal(r10.body.places.length, 2); assert.equal(r10.body.rivers.length, 1);
 assert.equal((await call("/device/get", { endpoint: ENDPOINT })).body.fire.radiusMi, 25);
-assert.equal((await call("/device", { subscription, userId: "user-123", places: [cw, sed, cw, sed, cw, sed] })).status, 400, "max 5 places");
+assert.equal((await call("/device", { subscription, userId: "user-123", plusTx: "2000000123", places: [cw, sed, cw, sed, cw, sed] })).status, 400, "max 5 places");
+
+// 10b. a TestFlight / App Review purchase lives in Apple's sandbox: found on the second try
+asSandbox = true; asCalls = 0;
+assert.equal((await call("/device", { subscription, userId: "user-123", plusTx: "2000000123", places: [cw, sed], rivers: [oak], fire: { radiusMi: 25 } })).status, 200);
+assert.equal(asCalls, 2, "production, then sandbox");
+asSandbox = false;
+
+// 10c. one subscription turns Plus on for up to 10 devices
+const before10c = store.get("subs");
+const others = Array.from({ length: 10 }, (_, i) => ({ endpoint: `https://push.example.test/send/o${i}`, keys: subscription.keys, userId: `u${i}`, plusTx: "2000000123", plusUntil: Date.now() + 864e5, places: [{ ...cw, seen: [] }], rivers: [], fire: null }));
+store.set("subs", JSON.stringify([...JSON.parse(before10c), ...others]));
+const r10c = await call("/device", { subscription, userId: "user-123", plusTx: "2000000123", places: [cw, sed] });
+assert.equal(r10c.status, 403); assert.match(r10c.body.error, /already on 10 devices/);
+store.set("subs", before10c);
 
 // 11. a warning at the second place reaches the phone, labelled with that place
 active = [alert("s1", "Flash Flood Warning")];
@@ -264,7 +287,7 @@ received.length = 0;
 const saved = JSON.parse(store.get("subs"));
 saved[0].plusUntil = Date.now() - 1000; saved[0].plusChecked = 0;
 store.set("subs", JSON.stringify(saved));
-rcEntitled = false;
+asEntitled = false;
 await tick(true);
 assert.deepEqual(titles(), ["Hazard Watch Plus has ended"]);
 const after = (await call("/device/get", { endpoint: ENDPOINT })).body;
@@ -272,8 +295,8 @@ assert.equal(after.plus, false); assert.equal(after.places.length, 1); assert.eq
 gauges["09504420:00065"] = 9; await tick(true); await tick(true);
 assert.deepEqual(titles(), ["Hazard Watch Plus has ended"], "no river alerts after Plus ends");
 
-// 15. testers listed in PLUS_TEST_USERS get Plus without RevenueCat
-env.PLUS_TEST_USERS = "tester-1"; delete env.REVENUECAT_SECRET;
+// 15. testers listed in PLUS_TEST_USERS get Plus without a purchase
+env.PLUS_TEST_USERS = "tester-1"; delete env.APPSTORE_PRIVATE_KEY;
 assert.equal((await call("/device", { subscription, userId: "tester-1", places: [cw, sed] })).status, 200);
 
 // 16. a record saved before Plus existed (one place at the top level) still works

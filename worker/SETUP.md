@@ -62,11 +62,15 @@ Hazard Watch from your Home Screen, check your zip code and tap
 
 ## iPhone app and Plus (secrets)
 
-The iPhone app's alerts and Hazard Watch Plus need two secrets on the worker
-(Settings → Variables and Secrets → Add → type *Secret*):
+The iPhone app's alerts and Hazard Watch Plus need these on the worker
+(Settings → Variables and Secrets → Add):
 
-- `FCM_SERVICE_ACCOUNT`: the Firebase service-account JSON file, pasted whole.
-- `REVENUECAT_SECRET`: a RevenueCat secret API key (`sk_…`), used to confirm Plus purchases.
+- `FCM_SERVICE_ACCOUNT` (Secret): the Firebase service-account JSON file, pasted whole.
+- `APPSTORE_PRIVATE_KEY` (Secret): the App Store Connect **In-App Purchase** key, the whole
+  `.p8` file pasted in. The worker uses it to ask Apple's App Store Server API whether a
+  Plus subscription is active (Plus is sold with StoreKit; there is no third-party service).
+- `APPSTORE_KEY_ID` and `APPSTORE_ISSUER_ID` (Text): shown next to that key in App Store
+  Connect → Users and Access → Integrations → In-App Purchase.
 
 Optional text variables: `PLUS_TEST_USERS` (comma-separated app user ids that get Plus
 for testing) and `MAX_SUBS` (default 500). See `HANDOFF.md` for where each comes from.
