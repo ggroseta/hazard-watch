@@ -8,7 +8,7 @@ A web app that shows, for any U.S. zip code (or your current location):
 - Active wildfires within 100 miles (National Interagency Fire Center)
 - Earthquakes M2.5+ within 250 km over the last 30 days (USGS)
 - FEMA disaster declarations for the state, marking the ones that cover your county
-- Who to call: county, state and federal resources. Arizona is filled in first.
+- Who to call: county, state and federal resources. Every state, DC and Puerto Rico have state-level contacts (`data/states.js`); Arizona also has counties and cities.
 - Push alerts: a notification when a new warning is issued for your location, even with the app closed. Needs the small Cloudflare worker in `worker/`; see `worker/SETUP.md`.
 
 It is plain HTML, CSS and JavaScript with no build step and no server. Every data source is a free public API that allows browser access.

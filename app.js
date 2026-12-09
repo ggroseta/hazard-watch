@@ -65,9 +65,9 @@ async function run(loc) {
     state = state || p.relativeLocation?.properties?.state;
     loc.near = p.relativeLocation?.properties?.city;
     const cz = await get(p.county).catch(() => null);
-    county = cz?.properties?.name || "";
+    county = cz?.properties?.name || await censusCounty(loc).catch(() => "");
     if (!loc.label.match(/\d{5}/)) loc.label = `Near ${p.relativeLocation.properties.city}, ${state}`;
-    $("#place").innerHTML = `<h1>${esc(loc.label)}</h1><p class="sub">${county ? esc(county) + " County · " : ""}Updated ${esc(when(Date.now()))} · <a href="https://www.weather.gov/${esc(office.toLowerCase())}">NWS ${esc(office)} office</a></p>`;
+    $("#place").innerHTML = `<h1>${esc(loc.label)}</h1><p class="sub">${county ? esc(county) + " " + esc(window.RESOURCES?.states?.[state]?.countyWord || "County") + " · " : ""}Updated ${esc(when(Date.now()))} · <a href="https://www.weather.gov/${esc(office.toLowerCase())}">NWS ${esc(office)} office</a></p>`;
     forecast(p.forecast);
     // Tell the home screen widget (iPhone app only) which place to show.
     if (window.Capacitor?.isNativePlatform?.()) window.HW?.plugin("WidgetBridge")?.setLocation({ lat: loc.lat, lon: loc.lon, label: loc.label, zip: loc.zip || "" })?.catch?.(() => {});
@@ -218,6 +218,12 @@ async function fema(state, county) {
 
 // ---- Resources ----
 const resItem = r => `<div class="item"><b>${r.url ? `<a href="${esc(r.url)}">${esc(r.name)}</a>` : esc(r.name)}</b><span>${esc(r.detail || "")}${r.phone ? ` · <a class="tel" href="tel:${esc(r.phone.replace(/[^0-9]/g, ""))}">${esc(r.phone)}</a>` : ""}${r.check ? ` · <em>check before relying on it</em>` : ""}</span></div>`;
+// Backup when the Weather Service's county record fails to load (it sometimes errors).
+async function censusCounty(loc) {
+  const r = await fetch(`https://geo.fcc.gov/api/census/area?lat=${loc.lat.toFixed(4)}&lon=${loc.lon.toFixed(4)}&censusYear=2020&format=json`);
+  const name = (await r.json()).results?.[0]?.county_name || "";
+  return name.replace(/ (County|Parish|Borough|Census Area|City and Borough|Municipality)$/, "");
+}
 function findCity(st, county, loc) {
   if (!st?.cities) return null;
   const list = Object.entries(st.cities);
@@ -231,14 +237,16 @@ function resources(state, county, loc) {
   const city = findCity(st, county, loc);
   if (city) cols.push(`<div><h3>${esc(city.name)}</h3>${city.items.map(resItem).join("")}</div>`);
   if (st && county) {
-    const c = [];
-    if (st.counties[county]) c.push({ name: `${county} County`, detail: "Official county website: emergency management, closures, local news", url: st.counties[county] });
+    const word = st.countyWord || "County", c = [];
+    if (st.counties?.[county]) c.push({ name: `${county} ${word}`, detail: "Official county website: emergency management, closures, local news", url: st.counties[county] });
     c.push(...(st.countyItems?.[county] || []));
-    const prof = [...st.profile._all, ...(st.profile[county] || [])];
-    cols.push(`<div><h3>${esc(county)} County</h3><div class="chips">${prof.map(p => `<span>${esc(p)}</span>`).join("")}</div>${c.map(resItem).join("")}</div>`);
+    // Counties not filled in yet get a search for their emergency management office.
+    if (!c.length) c.push({ name: `Find ${county} ${word} emergency management`, detail: `Local alert sign-ups, shelters, sandbags and evacuation info come from your ${word.toLowerCase()}`, url: `https://www.google.com/search?q=${encodeURIComponent(`${county} ${word} ${st.name} emergency management`)}` });
+    const prof = st.profile ? [...st.profile._all, ...(st.profile[county] || [])] : [];
+    cols.push(`<div><h3>${esc(county)} ${esc(word)}</h3>${prof.length ? `<div class="chips">${prof.map(p => `<span>${esc(p)}</span>`).join("")}</div>` : ""}${c.map(resItem).join("")}</div>`);
   }
   if (st) cols.push(`<div><h3>${esc(st.name)}</h3>${st.items.map(resItem).join("")}</div>`);
-  else if (state) cols.push(`<div><h3>State</h3><p class="empty">State and county resources for ${esc(state)} aren't in the app yet. Arizona is the first state covered.</p></div>`);
+  else if (state) cols.push(`<div><h3>State</h3><p class="empty">State resources for ${esc(state)} aren't in the app yet.</p></div>`);
   cols.push(`<div><h3>Federal and national</h3>${R.federal.map(resItem).join("")}</div>`);
   $("#res").hidden = false;
   $("#resList").innerHTML = cols.join("");

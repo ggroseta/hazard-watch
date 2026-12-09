@@ -24,7 +24,7 @@ WILDFIRES AND EARTHQUAKES
 Active wildfires within 100 miles with size and containment, and recent earthquakes nearby.
 
 WHO TO CALL
-Federal, state, county and city emergency contacts in one place: non-emergency dispatch, power outages, gas leaks, alert sign-ups, sandbags and cooling centers. Arizona is covered first, starting with the Verde Valley; more areas are coming.
+Federal, state, county and city emergency contacts in one place: non-emergency dispatch, power outages, gas leaks, alert sign-ups, sandbags and cooling centers. Every state has its emergency management agency, road conditions and 2-1-1; Arizona also has county and city contacts, starting with the Verde Valley, and more areas are coming.
 
 ALERTS
 Get a notification when a new warning is issued for your location, even with the app closed. Choose warnings only, warnings and watches, or everything.
