@@ -26,6 +26,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Hazard Watch uses your location to show weather warnings, river levels and wildfires near you, and to set where alerts are sent for. It does not track your location in the background.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Hazard Watch uses your location to show weather warnings, river levels and wildfires near you, and to set where alerts are sent for.</string>
 	<key>UIApplicationSceneManifest</key>
