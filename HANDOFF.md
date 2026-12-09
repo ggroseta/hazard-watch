@@ -11,7 +11,7 @@ file first, then work through "Steps" in order, building in Xcode after each one
 | Website (GitHub Pages, branch `claude/first-version`) | Live at https://ggroseta.github.io/hazard-watch/ |
 | Alert worker (Cloudflare `hazard-watch-alerts`) | **Live, already the Plus version** (`worker/worker.js`). 16 offline tests: `npm test` |
 | iOS app (this branch, `claude/ios-app`) | **Builds and runs on the owner's iPhone** (2026-12-09). Steps 1–3 done; a test push alert arrives |
-| Widget (`ios/HazardWatchWidget/`) | Swift written, **not yet a target** in Xcode |
+| Widget (`ios/HazardWatchWidget/`) | **Done**: `HazardWatchWidget` target (iOS 17+, App Group) is embedded in the app and works on the owner's iPhone (2026-12-09) |
 | Firebase | **Done**: project `hazard-watch-e9bac` (owner's personal Google account), APNs key uploaded, `FCM_SERVICE_ACCOUNT` set in Cloudflare |
 | RevenueCat, App Store Connect | **Not set up yet**: needs the owner's accounts |
 
