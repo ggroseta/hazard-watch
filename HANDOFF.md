@@ -14,7 +14,7 @@ file first, then work through "Steps" in order, building in Xcode after each one
 | Widget (`ios/HazardWatchWidget/`) | **Done**: `HazardWatchWidget` target (iOS 17+, App Group) is embedded in the app and works on the owner's iPhone (2026-12-09) |
 | Firebase | **Done**: project `hazard-watch-e9bac` (owner's personal Google account), APNs key uploaded, `FCM_SERVICE_ACCOUNT` set in Cloudflare |
 | App Store Connect | **Not set up yet**: needs the owner's account |
-| Plus purchases | **StoreKit 2 directly** (RevenueCat removed 2026-12-09): `PlusStorePlugin.swift` in the app; the worker checks Apple's App Store Server API. Not yet tested with a real purchase |
+| Plus purchases | **StoreKit 2 directly** (RevenueCat removed 2026-12-09): `PlusStorePlugin.swift` in the app; the worker checks Apple's App Store Server API. Sandbox purchase tested end to end 2026-12-09 (tester ggroseta+hwtest@gmail.com); worker secrets and APPSTORE_* vars set in Cloudflare |
 
 Stack: Capacitor 8.3.6 (Swift Package Manager, no CocoaPods), plain HTML/JS (no bundler),
 plugins `@capacitor/geolocation`, `@capacitor-firebase/messaging`, plus two local Swift plugins (`WidgetBridge`, `PlusStore`).
