@@ -24,7 +24,10 @@ WILDFIRES AND EARTHQUAKES
 Active wildfires within 100 miles with size and containment, and recent earthquakes nearby.
 
 WHO TO CALL
-Federal, state, county and city emergency contacts in one place: non-emergency dispatch, power outages, gas leaks, alert sign-ups, sandbags and cooling centers. Every state has its emergency management agency, road conditions and 2-1-1; Arizona also has county and city contacts, starting with the Verde Valley, and more areas are coming.
+Local, county, state and federal emergency contacts in one place, for every U.S. town: emergency management, road conditions, 2-1-1, FEMA and more. Arizona has hand-picked city and county numbers (non-emergency dispatch, power outages, alert sign-ups, sandbags), starting with the Verde Valley, and more areas are coming.
+
+FORECAST
+The Weather Service forecast for the next few days, one tap from the top of the screen.
 
 ALERTS
 Get a notification when a new warning is issued for your location, even with the app closed. Choose warnings only, warnings and watches, or everything.
@@ -33,7 +36,7 @@ HOME SCREEN WIDGET
 Current warnings for your location, right on your home screen.
 
 HAZARD WATCH PLUS
-- Alerts for up to 5 locations: home, family, a cabin, a rental
+- Alerts for up to 5 locations: home, family in other states, a cabin, a rental. Switch between them with one tap.
 - River and creek alerts when a gauge rises past the level you choose, and again when it drops
 - Wildfire alerts when a new fire starts within 10, 25 or 50 miles of your locations
 Warning alerts for one location are always free.
@@ -54,7 +57,8 @@ severe weather,flood,river level,wildfire,tornado,earthquake,storm alert,emergen
 Primary: Weather. Secondary: Utilities.
 
 ## URLs
-Support: https://github.com/ggroseta/hazard-watch/issues
+Support: https://ggroseta.github.io/hazard-watch/support.html
+Marketing (optional): https://ggroseta.github.io/hazard-watch/
 Privacy policy: https://ggroseta.github.io/hazard-watch/privacy.html
 
 ## Age rating
@@ -76,7 +80,7 @@ Display name "Hazard Watch Plus"; description "More locations, river and wildfir
 ## Notes for the reviewer
 Hazard Watch shows public data from the National Weather Service, USGS, the National Interagency Fire Center and FEMA. It does not claim to be an official alert service; the app and this listing say so.
 To try it: enter zip code 86326 (Cottonwood, Arizona) or 85004 (Phoenix). Tap "Turn on alerts" and allow notifications, then "Send a test" to receive a test notification.
-Plus (sandbox): tap "Add" on a second zip code, or "See Plus" under Your alerts. River alerts are set with the "Alert" button next to any gauge under "Rivers and creeks nearby".
+Plus (sandbox): after turning on alerts, tap "＋ Add a location" (or "See Plus" under Your alerts) to see the subscriptions. With Plus, add a second zip such as 74801; "Your places" buttons under the search then switch between locations. River alerts are set with the "Alert" button next to any gauge under "Rivers and creeks nearby".
 The home screen widget shows active warnings for the last location checked.
 
 ## Screenshots
