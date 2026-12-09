@@ -68,7 +68,11 @@ th{font-size:13px;color:var(--mute);font-weight:600}.n{text-align:right;white-sp
 @media(max-width:600px){
   .board{grid-template-columns:repeat(2,minmax(0,1fr))}
   table{font-size:13px}
-  .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}
-  .stack td{border:0;padding:2px 0;text-align:start}.stack td:first-child{font-weight:600}
+  /* one gauge per block: name, then its numbers on one wrapping line */
+  .stack thead{display:none}
+  .stack tr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding-block:12px;border-bottom:1px solid var(--line)}
+  .stack td{border:0;padding:0;text-align:start;font-size:15px}
+  .stack td:first-child{flex-basis:100%;font-weight:600}
+  .stack td.na{display:none}
 }
 @media(prefers-reduced-motion:no-preference){.tile{transition:background .3s}}

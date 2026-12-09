@@ -133,6 +133,7 @@ async function water(loc) {
     for (const ts of d.value.timeSeries) {
       const s = ts.sourceInfo, id = s.siteCode[0].value, v = ts.values[0]?.value?.at(-1);
       if (!v || +v.value === ts.variable.noDataValue) continue;
+      if (Date.now() - new Date(v.dateTime) > 12 * 36e5) continue; // gauge stopped reporting: don't show old water
       const g = s.geoLocation.geogLocation;
       const site = sites[id] ||= { id, name: s.siteName, dist: km(loc.lat, loc.lon, g.latitude, g.longitude) };
       site[ts.variable.variableCode[0].value] = +v.value;
@@ -143,8 +144,8 @@ async function water(loc) {
     $("#waterT").classList.add("stack");
     $("#waterT tbody").innerHTML = list.length ? list.map(s => `<tr>
       <td><a href="https://waterdata.usgs.gov/monitoring-location/${esc(s.id)}/">${esc(titleCase(s.name))}</a></td>
-      <td class="n">${s["00060"] != null ? esc(s["00060"].toLocaleString()) + " cfs" : "—"}</td>
-      <td class="n">${s["00065"] != null ? esc(s["00065"]) + " ft" : "—"}</td>
+      <td class="n${s["00060"] == null ? " na" : ""}">${s["00060"] != null ? esc(s["00060"].toLocaleString()) + " cfs" : "—"}</td>
+      <td class="n${s["00065"] == null ? " na" : ""}">${s["00065"] != null ? esc(s["00065"]) + " ft" : "—"}</td>
       <td class="n">${esc(mi(s.dist))}</td><td>${esc(ago(s.t))}</td></tr>`).join("")
       : `<tr><td colspan="5" class="empty">No active stream gauges nearby.</td></tr>`;
     setTile("rivers", list.length ? "ok" : "load", list.length, list.length ? "Reporting nearby" : "None nearby");
