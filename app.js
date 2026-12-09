@@ -21,6 +21,8 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
 // Hazard tiles, in board order. `match` picks NWS alert events that belong to the tile.
 const TILES = [
   { id: "alerts", label: "Active warnings", href: "#alerts" },
+  { id: "forecast", label: "Forecast", href: "#forecast" },
+  { id: "res", label: "Who to call", href: "#res" },
   { id: "tornado", label: "Tornado / severe storm", href: "#alerts", match: /tornado|severe thunderstorm/i },
   { id: "flood", label: "Flood", href: "#alerts", match: /flood|hydrologic/i },
   { id: "rivers", label: "River gauges", href: "#water" },
@@ -73,6 +75,7 @@ async function run(loc) {
     if (window.Capacitor?.isNativePlatform?.()) window.HW?.plugin("WidgetBridge")?.setLocation({ lat: loc.lat, lon: loc.lon, label: loc.label, zip: loc.zip || "" })?.catch?.(() => {});
   } catch (e) {
     $("#place").innerHTML = `<h1>${esc(loc.label)}</h1><p class="err">Weather Service lookup failed (${esc(e.message)}). Other data still loading.</p>`;
+    setTile("forecast", "load", "?", "Couldn't load");
   }
 
   current = loc;
@@ -121,8 +124,10 @@ async function forecast(url) {
   try {
     const per = (await get(url)).properties.periods.slice(0, 8);
     $("#forecast").hidden = false;
+    const now = per[0];
+    if (now) setTile("forecast", "info", `${now.temperature}°`, `${now.name}: ${now.shortForecast}`);
     $("#fc").innerHTML = per.map(p => `<div><b>${esc(p.name)}</b><span class="t">${esc(p.temperature)}°</span><small>${esc(p.shortForecast)}</small><small>Rain ${esc(p.probabilityOfPrecipitation?.value ?? 0)}% · ${esc(p.windSpeed)}</small></div>`).join("");
-  } catch {}
+  } catch { setTile("forecast", "load", "?", "Couldn't load"); }
 }
 
 // ---- USGS stream gauges ----
@@ -236,6 +241,14 @@ function resources(state, county, loc) {
   const cols = [];
   const city = findCity(st, county, loc);
   if (city) cols.push(`<div><h3>${esc(city.name)}</h3>${city.items.map(resItem).join("")}</div>`);
+  else if (loc.city && state) {
+    // Towns not filled in yet: point to the city's own emergency info and police non-emergency line.
+    const q = t => `https://www.google.com/search?q=${encodeURIComponent(`${loc.city} ${state} ${t}`)}`;
+    cols.push(`<div><h3>${esc(loc.city)}</h3>${[
+      { name: `Find ${loc.city} city emergency info`, detail: "City alerts, shelters, water and road closures", url: q("city emergency management") },
+      { name: `Find ${loc.city} police non-emergency number`, detail: "For downed trees, flooding on roads and other help that isn't a 911 emergency", url: q("police non-emergency number") },
+    ].map(resItem).join("")}</div>`);
+  }
   if (st && county) {
     const word = st.countyWord || "County", c = [];
     if (st.counties?.[county]) c.push({ name: `${county} ${word}`, detail: "Official county website: emergency management, closures, local news", url: st.counties[county] });
@@ -250,6 +263,7 @@ function resources(state, county, loc) {
   cols.push(`<div><h3>Federal and national</h3>${R.federal.map(resItem).join("")}</div>`);
   $("#res").hidden = false;
   $("#resList").innerHTML = cols.join("");
+  setTile("res", "info", "Contacts", "Local, county, state, federal");
 }
 
 // ---- shared with alerts.js ----
