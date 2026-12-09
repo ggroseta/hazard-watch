@@ -19,7 +19,7 @@ if (!uid) { uid = (crypto.randomUUID?.() || Date.now().toString(36) + Math.rando
 
 let creds = read("pushCreds");  // { fcmToken } in the app, { subscription } in a browser
 let prefs = read("prefs");      // { places, rivers, fire } as the server last confirmed them
-let plus = false, msg = "", pending = null;
+let plus = false, msg = "", pending = null, afterPlus = null;
 // App Store transaction id of this Apple ID's Plus subscription. The alert server asks
 // Apple's App Store Server API about it before turning Plus features on.
 let plusTx = store.get("plusTx") || "";
@@ -64,18 +64,18 @@ async function push(next) {
     plus = d.plus || plus;
     save("prefs", prefs); save("pushCreds", creds);
   } catch (e) {
-    if (e.plusRequired && SELLS_PLUS) { pending = next; openPaywall(); return false; }
+    if (e.plusRequired && SELLS_PLUS) { pending = next; afterPlus = null; openPaywall(); return false; }
     throw e;
   }
   return true;
 }
 
-const here = level => {
-  const c = H.current;
+const placeOf = (c, level) => {
   const id = c.zip || `g${c.lat.toFixed(2)}${c.lon.toFixed(2)}`.replace(/[^\w]/g, "");
   return { id, lat: c.lat, lon: c.lon, label: c.label, url: SITE + (c.zip ? "#" + c.zip : ""), level: level || "watches" };
 };
-const samePlace = (p, c) => Math.abs(p.lat - c.lat) < 0.005 && Math.abs(p.lon - c.lon) < 0.005;
+const here = level => placeOf(H.current, level);
+const samePlace = (p, c) => (!!c.zip && p.id === c.zip) || (Math.abs(p.lat - c.lat) < 0.005 && Math.abs(p.lon - c.lon) < 0.005);
 const cap = () => (plus ? MAX.plus : MAX.free);
 
 // ---------- actions ----------
@@ -100,10 +100,27 @@ const actions = {
     msg = "Alerts turned off.";
   },
   async manage() { $("#mine").scrollIntoView({ behavior: "smooth" }); },
-  async plus() { openPaywall(); },
+  // "＋ Add a location": type any zip (family in another state, a cabin) without leaving this page.
+  async addZip() {
+    if (prefs.places.length >= MAX.plus) throw new Error(`Up to ${MAX.plus} locations. Remove one under Your alerts first.`);
+    if (!plus && prefs.places.length >= MAX.free && SELLS_PLUS) {
+      pending = null; afterPlus = addZipSheet; // once Plus is on, go straight to adding the zip
+      return openPaywall("Get warnings for up to 5 places at once: family in other states, a cabin, a rental.");
+    }
+    addZipSheet();
+  },
+  async plus() { afterPlus = null; openPaywall(); },
 };
 
 $("#push").addEventListener("click", e => run(e.target.closest("button[data-a]")));
+// Tapping a saved place (the row under the search, or a name in Your alerts) shows it.
+document.addEventListener("click", e => {
+  const b = e.target.closest("button[data-show]");
+  const p = b && prefs?.places[+b.dataset.show];
+  if (!p) return;
+  H.showPlace(p);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
 $("#mine").addEventListener("click", e => {
   const b = e.target.closest("button");
   if (!b) return;
@@ -205,6 +222,7 @@ async function buy(id) {
       catch (e) { if (!e.plusRequired || i === 2) { msg = e.message; break; } await new Promise(res => setTimeout(res, 2500)); }
     }
     render();
+    if (afterPlus) { const next = afterPlus; afterPlus = null; next(); }
   } catch (e) {
     note(e?.message || String(e));
   }
@@ -218,6 +236,30 @@ function sheet(html) {
   $("#mask .sheet").querySelector("input,select,button")?.focus();
 }
 function closeSheet() { $("#mask")?.remove(); }
+
+function addZipSheet() {
+  sheet(`<h2>Add a location</h2>
+    <p>Get warnings for another place too, like family in another state or a cabin.</p>
+    <form id="azF" class="row" autocomplete="off">
+      <input id="azZip" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="Zip code" aria-label="Zip code" required>
+      <button type="submit">Add</button></form>
+    <p class="note" id="azMsg"></p>
+    <div class="row end"><button type="button" class="ghost" data-close>Cancel</button></div>`);
+  $("#azF").addEventListener("submit", async e => {
+    e.preventDefault();
+    const zip = $("#azZip").value.trim(), out = $("#azMsg"), btn = $("#azF button");
+    if (!/^\d{5}$/.test(zip)) { out.textContent = "Enter a 5-digit zip code."; return; }
+    btn.disabled = true; btn.textContent = "Adding…";
+    try {
+      const c = await H.fromZip(zip).catch(() => { throw new Error(`Couldn't find zip ${zip}.`); });
+      if (prefs.places.some(p => samePlace(p, c))) throw new Error(`${c.label} is already on your list.`);
+      const ok = await push({ ...prefs, places: [...prefs.places, placeOf(c)] });
+      if (ok) { msg = `Added ${c.label}.`; closeSheet(); render(); }
+    } catch (err) {
+      out.textContent = err.message; btn.disabled = false; btn.textContent = "Add";
+    }
+  });
+}
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
 
 // ---------- rendering ----------
@@ -226,8 +268,9 @@ function summary() {
   return [n === 1 ? esc(prefs.places[0].label) : `${n} locations`, r ? `${r} river alert${r > 1 ? "s" : ""}` : "", prefs.fire ? `fires within ${prefs.fire.radiusMi} mi` : ""].filter(Boolean).join(" · ");
 }
 function render() {
-  const box = $("#push"), mine = $("#mine"), c = H.current;
+  const box = $("#push"), mine = $("#mine"), places = $("#places"), c = H.current;
   const note = msg ? `<small>${esc(msg)}</small>` : "";
+  places.hidden = true;
   if (!SERVER || !c) { box.hidden = true; mine.hidden = true; return; }
   box.hidden = false;
   if (!canPush()) {
@@ -239,26 +282,33 @@ function render() {
   }
   if (!on()) {
     mine.hidden = true;
-    box.innerHTML = `<p>Get a notification when a new warning is issued for ${esc(c.label)}.</p>
+    box.innerHTML = `<p>Get a notification when a new warning is issued for ${esc(c.label)}. You can add more places, like family in other states, once alerts are on.</p>
       <div class="row"><select id="pLevel" aria-label="Which alerts">${Object.entries(LEVELS).map(([k, v]) => `<option value="${k}" ${k === "watches" ? "selected" : ""}>${v}</option>`).join("")}</select>
       <button type="button" data-a="on">Turn on alerts</button></div>${note}`;
     return;
   }
+  // One tap between saved places (home, the kids' towns…), right under the search.
+  if (prefs.places.length > 1) {
+    places.hidden = false;
+    places.innerHTML = `<span>Your places</span>` + prefs.places.map((p, i) => `<button type="button" data-show="${i}" aria-current="${samePlace(p, c)}">${esc(p.label.replace(/\s+\d{5}$/, ""))}</button>`).join("");
+  } else places.hidden = true;
   const known = prefs.places.some(p => samePlace(p, c));
   const room = prefs.places.length < cap();
   // A new location: add it if there's room; on the free tier, offer to switch (or add with Plus).
   const addBtn = !known && (room || (SELLS_PLUS && !plus)) ? `<button type="button" data-a="add">Add ${esc(c.label)}</button>` : "";
   const moveBtn = !known && !room && !plus ? `<button type="button" class="ghost" data-a="move">Switch alerts here</button>` : "";
+  const moreBtn = prefs.places.length < MAX.plus && (room || SELLS_PLUS) ? `<button type="button" class="${addBtn ? "ghost" : ""}" data-a="addZip">＋ Add a location</button>` : "";
   box.innerHTML = `<p><b>Alerts on</b> · ${summary()}</p>
-    <div class="row">${addBtn}${moveBtn}<button type="button" class="ghost" data-a="test">Send a test</button><button type="button" class="ghost" data-a="manage">Manage</button></div>${note}`;
+    <div class="row">${addBtn}${moreBtn}${moveBtn}<button type="button" class="ghost" data-a="test">Send a test</button><button type="button" class="ghost" data-a="manage">Manage</button></div>${note}`;
 
   mine.hidden = false;
   const showPlus = plus || SELLS_PLUS;
   mine.innerHTML = `<h2>Your alerts</h2>
     <h3>Locations <small>${prefs.places.length} of ${cap()}</small></h3>
-    ${prefs.places.map(p => `<div class="item rowi"><div><b>${esc(p.label)}</b>
+    ${prefs.places.map((p, i) => `<div class="item rowi"><div><button type="button" class="plink" data-show="${i}" aria-label="Show ${esc(p.label)}">${esc(p.label)}</button>
       <select data-level="${esc(p.id)}" aria-label="Alerts for ${esc(p.label)}">${Object.entries(LEVELS).map(([k, v]) => `<option value="${k}" ${k === p.level ? "selected" : ""}>${v}</option>`).join("")}</select></div>
       ${prefs.places.length > 1 ? `<button type="button" class="x" data-del-place="${esc(p.id)}" aria-label="Remove ${esc(p.label)}">Remove</button>` : ""}</div>`).join("")}
+    ${prefs.places.length < MAX.plus && (prefs.places.length < cap() || SELLS_PLUS) ? `<div class="row"><button type="button" class="ghost" data-a="addZip">＋ Add a location</button></div>` : ""}
     ${showPlus ? `
     <h3>River and creek levels</h3>
     ${prefs.rivers.length ? prefs.rivers.map(r => `<div class="item rowi"><div><b>${esc(r.name)}</b><span>Above ${esc(r.above)} ${r.param === "00065" ? "ft" : "cfs"}</span></div>

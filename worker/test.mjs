@@ -182,7 +182,7 @@ await tick();
 assert.equal((await call("/health")).body.subscribers, 0, "deleted app removed");
 
 // ---------- Plus: more places, rivers, fires ----------
-let gauges = { "09504420:00065": 1.5 }, fireList = [], asEntitled = false, asSandbox = false, asCalls = 0;
+let gauges = { "09504420:00065": 1.5 }, fireList = [], asEntitled = false, asSandbox = false, asProd401 = false, asCalls = 0;
 // A stand-in for the App Store Connect In-App Purchase key (.p8).
 const asKey = await subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
 const asPem = "-----BEGIN PRIVATE KEY-----\n" + Buffer.from(await subtle.exportKey("pkcs8", asKey.privateKey)).toString("base64").match(/.{1,64}/g).join("\n") + "\n-----END PRIVATE KEY-----\n";
@@ -208,6 +208,7 @@ globalThis.fetch = async (url, init = {}) => {
     const cl = JSON.parse(Buffer.from(c, "base64url"));
     assert.equal(JSON.parse(Buffer.from(h, "base64url")).kid, "KEY123");
     assert.equal(cl.iss, "issuer-1"); assert.equal(cl.aud, "appstoreconnect-v1"); assert.equal(cl.bid, "com.chuckwagonapps.hazardwatch");
+    if (asProd401 && !url.startsWith("https://api.storekit-sandbox.")) return new Response('{"errorCode":4010000}', { status: 401 });
     if (url.startsWith("https://api.storekit-sandbox.") !== asSandbox) return new Response('{"errorCode":4040010}', { status: 404 });
     assert.ok(url.endsWith("/inApps/v1/subscriptions/2000000123"), url);
     const jws = o => `e30.${b64u(Buffer.from(JSON.stringify(o)))}.c2ln`;
@@ -244,6 +245,11 @@ assert.equal((await call("/device", { subscription, userId: "user-123", plusTx: 
 asSandbox = true; asCalls = 0;
 assert.equal((await call("/device", { subscription, userId: "user-123", plusTx: "2000000123", places: [cw, sed], rivers: [oak], fire: { radiusMi: 25 } })).status, 200);
 assert.equal(asCalls, 2, "production, then sandbox");
+// before release, production may answer 401 instead of 404: still try the sandbox
+asProd401 = true; asCalls = 0;
+assert.equal((await call("/device", { subscription, userId: "user-123", plusTx: "2000000123", places: [cw, sed], rivers: [oak], fire: { radiusMi: 25 } })).status, 200, "401 from production, found in sandbox");
+assert.equal(asCalls, 2);
+asProd401 = false;
 asSandbox = false;
 
 // 10c. one subscription turns Plus on for up to 10 devices

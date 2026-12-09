@@ -261,6 +261,13 @@ window.HW = {
   $, esc, store, NATIVE, plugin, SITE,
   get current() { return current; },
   gotoZip(zip) { $("#zip").value = zip; $("#f").requestSubmit(); },
+  fromZip, // zip code → { lat, lon, label, zip }, used by "Add a location"
+  // Show a saved alert location ({ id, lat, lon, label }): by zip when it has one.
+  showPlace(p) {
+    if (/^\d{5}$/.test(p.id)) return this.gotoZip(p.id);
+    history.replaceState(null, "", location.pathname);
+    run({ lat: p.lat, lon: p.lon, label: p.label });
+  },
 };
 
 // ---- wiring ----

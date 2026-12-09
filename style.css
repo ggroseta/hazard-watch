@@ -24,6 +24,12 @@ button{padding:0 16px;border:0;background:var(--gold);color:#14232a;font-weight:
 button.ghost{background:transparent;color:var(--bandInk);border:1.5px solid rgba(255,255,255,.45);font-weight:600}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .place{margin-top:22px}
+.places{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+.places[hidden]{display:none}
+.places span{flex-basis:100%;font-size:13px;opacity:.8}
+.places button{flex:none;min-height:38px;padding:0 14px;border-radius:999px;background:rgba(255,255,255,.1);color:var(--bandInk);border:1.5px solid rgba(255,255,255,.3);font-weight:600;font-size:15px}
+.places button[aria-current=true]{background:var(--gold);color:#14232a;border-color:var(--gold);font-weight:800}
+.plink{display:block;background:none;border:0;padding:0;min-height:0;color:inherit;font-weight:800;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 h1{font-size:clamp(32px,6vw,48px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
 .sub{margin:6px 0 0;opacity:.85}
 .board{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:22px}

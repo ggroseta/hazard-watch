@@ -222,10 +222,14 @@ const jwsPayload = jws => { try { return JSON.parse(new TextDecoder().decode(unb
 async function appStorePlusUntil(env, txId) {
   const token = await appStoreToken(env);
   const bases = env.APPSTORE_BASE ? [env.APPSTORE_BASE] : APPSTORE;
+  let failed = false;
   for (const base of bases) {
     const r = await fetch(`${base}/inApps/v1/subscriptions/${encodeURIComponent(txId)}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!r.ok) console.log(`App Store ${base.includes("sandbox") ? "sandbox" : "production"}: HTTP ${r.status} ${await r.text().catch(() => "")}`.slice(0, 300));
     if (r.status === 404) continue;
-    if (!r.ok) return null;
+    // Before the app is released, production can refuse (401) a purchase it has never
+    // seen; the sandbox may still know it, so a failure here isn't the final answer.
+    if (!r.ok) { failed = true; continue; }
     let until = 0;
     for (const group of (await r.json()).data || []) for (const t of group.lastTransactions || []) {
       if (t.status !== 1 && t.status !== 4) continue; // 1 active, 4 billing grace period
@@ -237,7 +241,7 @@ async function appStorePlusUntil(env, txId) {
     }
     return until;
   }
-  return 0; // Apple has never heard of this transaction
+  return failed ? null : 0; // 0: Apple has never heard of this transaction
 }
 
 let appStoreJwt = null; // { token, exp }
