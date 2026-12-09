@@ -25,6 +25,7 @@
         <button type="button" id="geo" class="ghost">Use my location</button>
       </div>
     </form>
+    <nav id="places" class="places" aria-label="Your places" hidden></nav>
     <div id="place" class="place" aria-live="polite">
       <h1>Hazard Watch</h1>
       <p class="sub">Enter a zip code for active warnings, river levels, wildfires, earthquakes and who to call.</p>
@@ -35,6 +36,7 @@
 </header>
 
 <main class="wrap">
+  <section id="mine" class="sec" hidden aria-live="polite"></section>
   <section id="alerts" class="sec" hidden>
     <h2>Warnings for this location</h2>
     <div id="alertList"></div>
@@ -73,12 +75,14 @@
   </section>
 
   <footer class="foot">
-    Data: National Weather Service, U.S. Geological Survey, National Interagency Fire Center, FEMA. Not a replacement for official alerts: keep Wireless Emergency Alerts on and follow local officials. In an emergency call 911.
+    Data: National Weather Service, U.S. Geological Survey, National Interagency Fire Center, FEMA. Not a replacement for official alerts: keep Wireless Emergency Alerts on and follow local officials. In an emergency call 911. <a href="support.html">Support</a> · <a href="privacy.html">Privacy</a>
   </footer>
 </main>
 
 <script src="config.js"></script>
 <script src="data/resources.js"></script>
+<script src="data/states.js"></script>
 <script src="app.js"></script>
+<script src="alerts.js"></script>
 </body>
 </html>
