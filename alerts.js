@@ -3,7 +3,7 @@
 // river and creek level alerts, and new-wildfire alerts within a chosen distance.
 {
 const H = window.HW;
-const { $, esc, store, NATIVE, plugin, SITE } = H;
+const { $, esc, store, NATIVE, plugin, SITE, goodMoment } = H;
 const SERVER = (window.HW_CONFIG?.pushServer || "").replace(/\/$/, "");
 const SELLS_PLUS = NATIVE && !!window.HW_CONFIG?.sellsPlus; // Plus is sold through the App Store, so only in the app
 const LEVELS = { warnings: "Warnings only", watches: "Warnings and watches", all: "Everything, including advisories" };
@@ -82,11 +82,11 @@ const cap = () => (plus ? MAX.plus : MAX.free);
 const actions = {
   async on(b) {
     creds = await getCreds();
-    if (await push({ places: [here($("#pLevel").value)], rivers: [], fire: null })) msg = "Done. Tap “Send a test” to check it works.";
+    if (await push({ places: [here($("#pLevel").value)], rivers: [], fire: null })) { msg = "Done. Tap “Send a test” to check it works."; goodMoment(1); }
   },
   async add() {
     if (prefs.places.length >= MAX.plus) throw new Error(`Up to ${MAX.plus} locations. Remove one under Your alerts first.`);
-    if (await push({ ...prefs, places: [...prefs.places, here()] })) msg = `Added ${H.current.label}.`;
+    if (await push({ ...prefs, places: [...prefs.places, here()] })) { msg = `Added ${H.current.label}.`; goodMoment(1); }
   },
   async move() {
     if (await push({ ...prefs, places: [here(prefs.places[0]?.level)] })) msg = "Alerts moved.";
@@ -254,7 +254,7 @@ function addZipSheet() {
       const c = await H.fromZip(zip).catch(() => { throw new Error(`Couldn't find zip ${zip}.`); });
       if (prefs.places.some(p => samePlace(p, c))) throw new Error(`${c.label} is already on your list.`);
       const ok = await push({ ...prefs, places: [...prefs.places, placeOf(c)] });
-      if (ok) { msg = `Added ${c.label}.`; closeSheet(); render(); }
+      if (ok) { msg = `Added ${c.label}.`; closeSheet(); render(); goodMoment(1); }
     } catch (err) {
       out.textContent = err.message; btn.disabled = false; btn.textContent = "Add";
     }

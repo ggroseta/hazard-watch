@@ -274,8 +274,11 @@ function resources(state, county, loc) {
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 const plugin = name => window.Capacitor?.Plugins?.[name] || window.Capacitor?.registerPlugin?.(name);
 const SITE = window.HW_CONFIG?.siteUrl || location.origin + location.pathname;
+// A good moment for the App Store rating prompt; the native side asks once per version,
+// on the `after`th good moment, and never in screenshot or test runs.
+const goodMoment = after => { if (NATIVE) Promise.resolve(plugin("ReviewPrompt")?.goodMoment?.({ after })).catch(() => {}); };
 window.HW = {
-  $, esc, store, NATIVE, plugin, SITE,
+  $, esc, store, NATIVE, plugin, SITE, goodMoment,
   get current() { return current; },
   gotoZip(zip) { $("#zip").value = zip; $("#f").requestSubmit(); },
   fromZip, // zip code → { lat, lon, label, zip }, used by "Add a location"
@@ -318,6 +321,7 @@ $("#geo").addEventListener("click", async () => {
 if (NATIVE) plugin("FirebaseMessaging")?.addListener?.("notificationActionPerformed", e => {
   const zip = ((e?.notification?.data?.url || "").match(/#(\d{5})$/) || [])[1];
   if (zip) { $("#zip").value = zip; $("#f").requestSubmit(); }
+  goodMoment(3);
 });
 const start = (location.hash.match(/^#(\d{5})$/) || [])[1] || store.get("zip");
 if (start) { $("#zip").value = start; $("#f").requestSubmit(); }
