@@ -61,10 +61,13 @@ struct Provider: TimelineProvider {
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             let props = try JSONDecoder().decode(NWSAlerts.self, from: data).features.map(\.properties)
             let rank = ["Extreme": 0, "Severe": 1, "Moderate": 2, "Minor": 3]
-            let sorted = props.sorted { (rank[$0.severity ?? ""] ?? 4) < (rank[$1.severity ?? ""] ?? 4) }
+            // Evacuation and shelter-in-place messages go first, then by severity.
+            let evac = { (e: String) in e.range(of: "evacuat|shelter in place|civil danger|civil emergency|local area emergency", options: [.regularExpression, .caseInsensitive]) != nil }
+            let order = { (p: NWSAlerts.Feature.Props) in (evac(p.event) ? -1 : rank[p.severity ?? ""] ?? 4) }
+            let sorted = props.sorted { order($0) < order($1) }
             var seen = Set<String>()
             let events = sorted.map(\.event).filter { seen.insert($0).inserted }
-            let severe = props.contains { $0.severity == "Extreme" || $0.severity == "Severe" }
+            let severe = props.contains { $0.severity == "Extreme" || $0.severity == "Severe" || evac($0.event) }
             return AlertEntry(date: .now, label: label, events: events, severe: severe, state: .ok)
         } catch {
             return AlertEntry(date: .now, label: label, events: [], severe: false, state: .failed)

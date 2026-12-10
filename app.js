@@ -23,6 +23,7 @@ const TILES = [
   { id: "alerts", label: "Active warnings", href: "#alerts" },
   { id: "forecast", label: "Forecast", href: "#forecast" },
   { id: "res", label: "Who to call", href: "#res" },
+  { id: "evac", label: "Evacuation / shelter", href: "#alerts", match: /evacuat|shelter in place|civil danger|civil emergency|local area emergency/i, urgent: true },
   { id: "tornado", label: "Tornado / severe storm", href: "#alerts", match: /tornado|severe thunderstorm/i },
   { id: "flood", label: "Flood", href: "#alerts", match: /flood|hydrologic/i },
   { id: "rivers", label: "River gauges", href: "#water" },
@@ -96,12 +97,14 @@ const alertHtml = a => {
 async function alerts(loc, state) {
   try {
     const here = (await get(`${NWS}/alerts/active?point=${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`)).features;
+    const evac = TILES.find(t => t.id === "evac").match;
+    here.sort((a, b) => evac.test(b.properties.event) - evac.test(a.properties.event));
     $("#alerts").hidden = false;
     $("#alertList").innerHTML = here.length ? here.map(alertHtml).join("") : `<p class="empty">No active watches, warnings or advisories for this spot.</p>`;
     setTile("alerts", here.length ? sevClass(worst(here)) : "ok", here.length, here.length ? `Worst: ${worst(here)}` : "All clear");
     for (const t of TILES.filter(t => t.match)) {
       const hit = here.filter(a => t.match.test(a.properties.event));
-      if (hit.length) setTile(t.id, sevClass(worst(hit)), hit.length, hit[0].properties.event);
+      if (hit.length) setTile(t.id, t.urgent ? "red" : sevClass(worst(hit)), hit.length, hit[0].properties.event);
       else if (!tileState[t.id] || tileState[t.id].cls === "load") setTile(t.id, "ok", "None", "No alerts");
     }
     if (state) {

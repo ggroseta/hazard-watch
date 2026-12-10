@@ -360,10 +360,10 @@ async function checkAll(env, when) {
   if (changed) await saveSubs(env, subs.filter(d => !gone.has(d.endpoint)));
 }
 
-function wanted(level, p) {
+export function wanted(level, p) {
   if (level === "all") return true;
   const e = p.event || "";
-  if (/warning|emergency/i.test(e) || p.severity === "Extreme") return true;
+  if (/warning|emergency|evacuat|shelter in place/i.test(e) || p.severity === "Extreme") return true;
   return level === "watches" && /watch/i.test(e);
 }
 

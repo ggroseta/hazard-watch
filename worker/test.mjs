@@ -2,7 +2,7 @@
 // Plays the part of a phone (decrypts each push, checks the VAPID signature)
 // and of the Weather Service (serves alerts that change between runs).
 import assert from "node:assert/strict";
-import worker from "./worker.js";
+import worker, { wanted } from "./worker.js";
 
 const subtle = crypto.subtle;
 const b64u = b => Buffer.from(b).toString("base64url");
@@ -314,3 +314,10 @@ assert.deepEqual(received.map(r => r.msg.body), ["Old phone: Dust Storm Warning 
 assert.equal((await call("/device/get", { endpoint: ENDPOINT })).body.places[0].label, "Old phone");
 
 console.log("all worker tests passed");
+
+// Evacuation and shelter-in-place messages go out at every alert level.
+for (const event of ["Evacuation Immediate", "Shelter In Place Warning", "Civil Emergency Message"]) {
+  assert.ok(wanted("warnings", { event, severity: "Moderate" }), event);
+}
+assert.ok(!wanted("warnings", { event: "Wind Advisory", severity: "Moderate" }));
+console.log("ok - evacuation alerts always pushed");
