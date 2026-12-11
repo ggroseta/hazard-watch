@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Hazard Watch</string>
+    <string name="title_activity_main">Hazard Watch</string>
+    <string name="package_name">com.chuckwagonapps.hazardwatch</string>
+    <string name="custom_url_scheme">com.chuckwagonapps.hazardwatch</string>
+</resources>

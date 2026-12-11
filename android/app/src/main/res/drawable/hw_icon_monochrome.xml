@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon version (Android 13+): one colour, cut-out triangle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.12" android:scaleY="0.12" android:translateX="23.28" android:translateY="23.28">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+            android:pathData="M256,92 L452,420 L60,420 Z M256,150 L112,392 L400,392 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M240,226 A16,16 0 0 1 272,226 L272,304 A16,16 0 0 1 240,304 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M236,352 A20,20 0 1 0 276,352 A20,20 0 1 0 236,352 Z" />
+    </group>
+</vector>

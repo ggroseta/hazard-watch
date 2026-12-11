@@ -6,11 +6,13 @@
   "scripts": {
     "build": "node scripts/build-www.mjs",
     "ios": "npm run build && npx cap sync ios && npx cap open ios",
-    "sync": "npm run build && npx cap sync ios",
-    "test": "node worker/test.mjs"
+    "sync": "npm run build && npx cap sync",
+    "test": "node worker/test.mjs",
+    "android": "npm run build && npx cap sync android && npx cap open android"
   },
   "dependencies": {
     "@capacitor-firebase/messaging": "8.6.0",
+    "@capacitor/android": "^8.3.6",
     "@capacitor/core": "8.3.6",
     "@capacitor/geolocation": "8.2.5",
     "@capacitor/ios": "8.3.6",

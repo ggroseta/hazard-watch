@@ -3,9 +3,9 @@
 // river and creek level alerts, and new-wildfire alerts within a chosen distance.
 {
 const H = window.HW;
-const { $, esc, store, NATIVE, plugin, SITE, goodMoment } = H;
+const { $, esc, store, NATIVE, IOS, ANDROID, plugin, SITE, goodMoment } = H;
 const SERVER = (window.HW_CONFIG?.pushServer || "").replace(/\/$/, "");
-const SELLS_PLUS = NATIVE && !!window.HW_CONFIG?.sellsPlus; // Plus is sold through the App Store, so only in the app
+const SELLS_PLUS = IOS && !!window.HW_CONFIG?.sellsPlus; // Plus is sold through the App Store, so only in the iPhone app (not yet on Android)
 const LEVELS = { warnings: "Warnings only", watches: "Warnings and watches", all: "Everything, including advisories" };
 const RADII = [10, 25, 50];
 const MAX = { free: 1, plus: 5 };
@@ -43,7 +43,11 @@ async function getCreds() {
   if (NATIVE) {
     const FM = plugin("FirebaseMessaging");
     const perm = await FM.requestPermissions();
-    if (perm.receive !== "granted") throw new Error("Notifications are off for Hazard Watch. Turn them on in Settings → Notifications → Hazard Watch, then try again.");
+    if (perm.receive !== "granted") throw new Error(ANDROID
+      ? "Notifications are off for Hazard Watch. Turn them on in Settings → Apps → Hazard Watch → Notifications, then try again."
+      : "Notifications are off for Hazard Watch. Turn them on in Settings → Notifications → Hazard Watch, then try again.");
+    // Android: warnings arrive on their own high-importance channel so they pop up and make a sound.
+    if (ANDROID) await FM.createChannel({ id: "alerts", name: "Hazard alerts", description: "Weather warnings, evacuation messages, river and wildfire alerts", importance: 5, visibility: 1, vibration: true }).catch(() => {});
     return { fcmToken: (await FM.getToken()).token };
   }
   // Ask first: Safari only allows the permission prompt straight from the tap.

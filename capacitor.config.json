@@ -8,7 +8,14 @@
   },
   "plugins": {
     "FirebaseMessaging": {
-      "presentationOptions": ["badge", "sound", "alert"]
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
     }
+  },
+  "android": {
+    "backgroundColor": "#1f3d47"
   }
 }

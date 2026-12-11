@@ -73,7 +73,7 @@ async function run(loc) {
     $("#place").innerHTML = `<h1>${esc(loc.label)}</h1><p class="sub">${county ? esc(county) + " " + esc(window.RESOURCES?.states?.[state]?.countyWord || "County") + " · " : ""}Updated ${esc(when(Date.now()))} · <a href="https://www.weather.gov/${esc(office.toLowerCase())}">NWS ${esc(office)} office</a></p>`;
     forecast(p.forecast);
     // Tell the home screen widget (iPhone app only) which place to show.
-    if (window.Capacitor?.isNativePlatform?.()) window.HW?.plugin("WidgetBridge")?.setLocation({ lat: loc.lat, lon: loc.lon, label: loc.label, zip: loc.zip || "" })?.catch?.(() => {});
+    if (window.Capacitor?.getPlatform?.() === "ios") window.HW?.plugin("WidgetBridge")?.setLocation({ lat: loc.lat, lon: loc.lon, label: loc.label, zip: loc.zip || "" })?.catch?.(() => {});
   } catch (e) {
     $("#place").innerHTML = `<h1>${esc(loc.label)}</h1><p class="err">Weather Service lookup failed (${esc(e.message)}). Other data still loading.</p>`;
     setTile("forecast", "load", "?", "Couldn't load");
@@ -272,13 +272,15 @@ function resources(state, county, loc) {
 // ---- shared with alerts.js ----
 // Inside the iPhone app (Capacitor) some features use native plugins.
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
+const IOS = NATIVE && window.Capacitor.getPlatform() === "ios";
+const ANDROID = NATIVE && window.Capacitor.getPlatform() === "android";
 const plugin = name => window.Capacitor?.Plugins?.[name] || window.Capacitor?.registerPlugin?.(name);
 const SITE = window.HW_CONFIG?.siteUrl || location.origin + location.pathname;
 // A good moment for the App Store rating prompt; the native side asks once per version,
 // on the `after`th good moment, and never in screenshot or test runs.
-const goodMoment = after => { if (NATIVE) Promise.resolve(plugin("ReviewPrompt")?.goodMoment?.({ after })).catch(() => {}); };
+const goodMoment = after => { if (IOS) Promise.resolve(plugin("ReviewPrompt")?.goodMoment?.({ after })).catch(() => {}); };
 window.HW = {
-  $, esc, store, NATIVE, plugin, SITE, goodMoment,
+  $, esc, store, NATIVE, IOS, ANDROID, plugin, SITE, goodMoment,
   get current() { return current; },
   gotoZip(zip) { $("#zip").value = zip; $("#f").requestSubmit(); },
   fromZip, // zip code → { lat, lon, label, zip }, used by "Add a location"

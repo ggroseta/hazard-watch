@@ -15,7 +15,7 @@ TYPE    Public Sans, 800 for the place and counts, 400 body
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Public Sans",system-ui,sans-serif;overflow-x:clip}
 a{color:inherit;text-underline-offset:3px}
 .wrap{max-width:1100px;margin:0 auto;padding:0 max(4vw,16px)}
-.top{background:var(--band);color:var(--bandInk);padding:calc(env(safe-area-inset-top) + 20px) 0 28px}
+.top{background:var(--band);color:var(--bandInk);padding:calc(var(--safe-area-inset-top, env(safe-area-inset-top)) + 20px) 0 28px}
 .search label{display:block;font-size:13px;opacity:.8;margin-bottom:4px}
 .row{display:flex;flex-wrap:wrap;gap:8px}
 input,button{font:inherit;font-size:16px;min-height:44px;border-radius:10px}
@@ -66,7 +66,7 @@ th{font-size:13px;color:var(--mute);font-weight:600}.n{text-align:right;white-sp
 .tel{white-space:nowrap;font-weight:800}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
 .chips span{background:var(--card);border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:13px}
-.foot{font-size:13px;color:var(--mute);padding:24px 0 calc(env(safe-area-inset-bottom) + 32px)}
+.foot{font-size:13px;color:var(--mute);padding:24px 0 calc(var(--safe-area-inset-bottom, env(safe-area-inset-bottom)) + 32px)}
 .err{color:#ffd2cc;margin-top:10px}
 .push{margin-top:16px;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.18);border-radius:14px;padding:12px 14px}
 .push p{margin:0 0 8px}.push .row{align-items:center}
@@ -97,7 +97,7 @@ button.x{background:transparent;color:var(--mute);border:1.5px solid var(--line)
 .plus span{display:block;font-size:14px;opacity:.9}
 button.rv{min-height:36px;padding:0 10px;font-size:14px;background:transparent;color:var(--ink);border:1.5px solid var(--line)}
 .mask{position:fixed;inset:0;background:rgba(8,16,20,.55);display:flex;align-items:flex-end;justify-content:center;z-index:20}
-.sheet{background:var(--bg);color:var(--ink);width:min(560px,100%);max-height:90vh;overflow:auto;border-radius:18px 18px 0 0;padding:22px max(4vw,18px) calc(env(safe-area-inset-bottom) + 22px)}
+.sheet{background:var(--bg);color:var(--ink);width:min(560px,100%);max-height:90vh;overflow:auto;border-radius:18px 18px 0 0;padding:22px max(4vw,18px) calc(var(--safe-area-inset-bottom, env(safe-area-inset-bottom)) + 22px)}
 @media(min-width:700px){.mask{align-items:center}.sheet{border-radius:18px}}
 .sheet h2{margin-top:0}.sheet label{display:block;font-size:14px;color:var(--mute);margin:14px 0 4px}
 .sheet .row{align-items:center}.row.end{justify-content:flex-end;margin-top:18px}

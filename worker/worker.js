@@ -535,6 +535,11 @@ async function sendFcm(env, token, message) {
       token,
       notification: { title: message.title, body: message.body },
       data: { url: message.url || "", tag: message.tag || "" },
+      // Android: deliver at once, on the app's "alerts" channel; a newer alert with the same tag replaces the old one.
+      android: {
+        priority: "HIGH",
+        notification: { channel_id: "alerts", sound: "default", ...(message.tag ? { tag: String(message.tag).slice(-64) } : {}) },
+      },
       apns: {
         headers: { "apns-priority": "10", ...(message.tag ? { "apns-collapse-id": String(message.tag).slice(-64) } : {}) },
         payload: { aps: { sound: "default", "thread-id": "alerts", "interruption-level": urgent ? "time-sensitive" : "active" } },
