@@ -96,3 +96,13 @@ then `npx wrangler deploy`.
 `node worker/test.mjs` runs offline tests: it plays a phone and the Weather
 Service and checks that new warnings are sent once, updates and old alerts
 aren't, and every message is correctly encrypted and signed.
+
+## Updating the live worker's code
+
+The live worker is in the Cloudflare account signed in as the iCloud address (workers subdomain `ggroseta`),
+not the one Google sign-in opens. Its keys, KV binding and every-minute cron are set in the dashboard, and
+`wrangler.toml` here doesn't list them, so **don't run `wrangler deploy`**: it would drop them.
+Upload only the code instead. Either paste `worker.js` into the dashboard editor and deploy, or, after
+`npx wrangler login`, PUT it to `/accounts/<id>/workers/scripts/hazard-watch-alerts/content` (multipart: metadata
+`{"main_module":"worker.js"}` plus the file). That changes the code and nothing else.
+Last updated 2026-12-10: evacuation alerts always pushed, Android channel settings.
