@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "275634276066",
+    "project_id": "hazard-watch-e9bac",
+    "storage_bucket": "hazard-watch-e9bac.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:275634276066:android:a0e46ed31a4355075740bb",
+        "android_client_info": {
+          "package_name": "com.chuckwagonapps.hazardwatch"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBZVYuiG6gqJR5wUOhEKzm1pZkhA2uRQrw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

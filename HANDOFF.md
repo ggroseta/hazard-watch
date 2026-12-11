@@ -101,7 +101,7 @@ or one KV key per device when it passes a few hundred. `MAX_SUBS` (default 500) 
 ## Known gaps
 - iOS now refuses to launch apps without the UIScene life cycle, so `SceneDelegate.swift` plus a `UIApplicationSceneManifest` in Info.plist were added (the Capacitor template lacks them).
 - `@capacitor-firebase/messaging` recommends a `symlink` SPM option that needs Capacitor CLI 8.4+; with only one Firebase plugin it shouldn't matter. If Xcode reports a duplicate package identity, upgrade `@capacitor/cli` and add the option from that plugin's README.
-- Android: free version set up in `android/` (2026-12-10), not built yet. See "Android (free version)" below.
+- Android: free version builds and runs in the emulator (2026-12-10); test push arrives. See "Android (free version)" below.
 - The site's two web fixes on this branch (stale gauges hidden, compact river rows on phones) should also go to `claude/first-version`, which is what GitHub Pages serves.
 
 ## Android (free version)
@@ -113,19 +113,20 @@ the Hazard Watch icon (adaptive, themed and legacy PNGs), splash, a white status
 and a high-importance `alerts` notification channel (created in `alerts.js`, default in the manifest).
 The worker's FCM message has an `android` block (high priority, `alerts` channel, collapse tag): **deploy the worker** for it.
 
-Owner steps, in order:
-1. Install **Android Studio** (https://developer.android.com/studio). It brings Java, the Android SDK and the emulator.
-   In its Device Manager, create a Pixel phone with a recent Android image.
-2. **Firebase** → project `hazard-watch-e9bac` → Add app → Android, package `com.chuckwagonapps.hazardwatch`
-   → download `google-services.json` → put it at `android/app/google-services.json`.
-   Without it the app runs but push alerts can't work.
-3. `npm run android` (builds `www/`, syncs, opens Android Studio) → Run on the emulator or a phone with USB debugging.
-   Check: zip 74103 loads, "Use my location", "Turn on alerts" → allow → "Send a test" arrives.
-4. **Google Play Console** (https://play.google.com/console), $25 once, as Chuckwagon App LLC (needs the LLC's D-U-N-S number;
+Done 2026-12-10: Android Studio installed (SDK in `~/Library/Android/sdk`, emulator "Medium Phone API 37",
+its storage cut to 6 GB because the Mac's disk is nearly full), Firebase Android app registered and
+`android/app/google-services.json` committed. Checked in the emulator: zip 74103 loads, evacuation tile,
+"Turn on alerts" → allow → "Send a test" arrives on the alerts channel.
+Build notes: Gradle is 9.1 (Android Studio's bundled Java 25 can't run 8.14) and `settings.gradle` uses the foojay
+resolver so Gradle fetches the Java 21 toolchain the Capacitor plugins compile with.
+Command-line build: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew assembleDebug` in `android/`.
+
+Owner steps still to do:
+1. **Google Play Console** (https://play.google.com/console), $25 once, as Chuckwagon App LLC (needs the LLC's D-U-N-S number;
    business accounts skip the 12-tester / 14-day closed test that new personal accounts must run).
-5. Release build: Android Studio → Build → Generate Signed App Bundle. Create an upload key and **back it up**.
+2. Release build: Android Studio → Build → Generate Signed App Bundle. Create an upload key and **back it up**.
    Turn on Play App Signing. Bump `versionCode` in `android/app/build.gradle` for every upload.
-6. Play listing: text from `store/listing.md` (drop the Plus parts), phone screenshots, feature graphic 1024×500,
+3. Play listing: text from `store/listing.md` (drop the Plus parts), phone screenshots, feature graphic 1024×500,
    Data safety form (same answers as Apple's privacy answers: location and device push token, used only for alerts, not shared/sold),
    content rating questionnaire, target audience 18+ or all ages, privacy policy URL `https://ggroseta.github.io/hazard-watch/privacy.html`.
 

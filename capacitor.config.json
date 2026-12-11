@@ -13,6 +13,9 @@
         "sound",
         "alert"
       ]
+    },
+    "SystemBars": {
+      "style": "DARK"
     }
   },
   "android": {

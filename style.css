@@ -105,3 +105,5 @@ button.rv{min-height:36px;padding:0 10px;font-size:14px;background:transparent;c
 .perks{padding-left:20px;margin:8px 0 16px}.perks li{margin-bottom:6px}
 .pkg{display:flex;justify-content:space-between;align-items:center;width:100%;margin-bottom:8px;min-height:56px;background:var(--gold);color:#14232a}
 .fine{font-size:12px;color:var(--mute);margin-top:14px}
+/* Keep the status bar readable: a dark strip behind it while the page scrolls underneath (0 height in browsers). */
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:var(--safe-area-inset-top, env(safe-area-inset-top));background:var(--band);z-index:60;pointer-events:none}
