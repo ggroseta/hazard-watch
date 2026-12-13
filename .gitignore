@@ -3,3 +3,5 @@ node_modules/
 www/
 ios/App/App/public/
 worker/node_modules/
+
+store/android/*.aab

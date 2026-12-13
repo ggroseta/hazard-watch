@@ -16,8 +16,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Release signing: the upload key lives outside the repo (~/.android-keys); its path and password are in
+    // ~/.gradle/gradle.properties (HW_UPLOAD_*) and the password is also in the macOS Keychain.
+    signingConfigs {
+        release {
+            if (project.hasProperty('HW_UPLOAD_STORE_FILE')) {
+                storeFile file(HW_UPLOAD_STORE_FILE)
+                storePassword HW_UPLOAD_STORE_PASSWORD
+                keyAlias HW_UPLOAD_KEY_ALIAS
+                keyPassword HW_UPLOAD_KEY_PASSWORD
+            }
+        }
+    }
     buildTypes {
         release {
+            if (project.hasProperty('HW_UPLOAD_STORE_FILE')) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
